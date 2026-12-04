@@ -52,6 +52,8 @@ typedef struct {
     int n_hits;
     int drag_band, drag_vol, mouse_x, mouse_y, mouse_in;      /* mouse in logical coordinates */
     int naming;
+    int dlg_user;                           /* index of the user preset the delete question is about, -1 = no question */
+    char dlg_name[EB_MAX_NAME + 1], dlg_text[96];
     wchar_t name_buf[EB_NAME_MAX + 1];
     char name_utf8[EB_NAME_MAX * 4 + 1];
     char msg_buf[160];
@@ -187,11 +189,16 @@ static void build_state(eb_view_state *st)
     st->squash = G.drag_band >= 0 ? G.drag_band : (G.drag_vol ? EB_SQUASH_VOL : -1);
     st->sett = 0;
     st->about = 0;
+    if (G.dlg_user >= 0) {
+        st->dlg_title = "DELETE PRESET";
+        st->dlg_text = G.dlg_text;
+        st->dlg_yes = "Delete";
+    }
     if (G.msg_buf[0] && now < G.msg_until) {
         st->msg = G.msg_buf;
         st->msg_col = theme()->red;
     }
-    h = G.mouse_in && G.drag_band < 0 && !G.drag_vol ? hit_at(G.mouse_x, G.mouse_y) : -1;
+    h = G.mouse_in && G.drag_band < 0 && !G.drag_vol && G.dlg_user < 0 ? hit_at(G.mouse_x, G.mouse_y) : -1;
     if (h >= 0 && G.hits[h].tip && G.hits[h].tip[0]) {
         static char tip[48];
         int w;
@@ -382,6 +389,7 @@ static void do_export(void)
     job.width = G.app.width;
     job.bin = G.app.bin; job.sw = G.app.sw; job.rh = G.app.rh;
     job.minutes = G.prefs.export_min;
+    job.loud = G.app.loud_on;
     if (eb_export_start(G.hwnd, path, &job))
         say("Export could not start", 5, 2);
     else
@@ -502,6 +510,8 @@ static void settings_menu(void)
     AppendMenuW(m, MF_POPUP, (UINT_PTR)aw, L"Keep awake while playing");
     AppendMenuW(m, MF_STRING | (G.app.fade_on ? MF_CHECKED : 0), 6, L"Fade in and out");
     AppendMenuW(m, MF_STRING | (G.app.wind_on ? MF_CHECKED : 0), 7, L"Wind down at the end of the sleep timer");
+    AppendMenuW(m, MF_STRING | (G.app.glide_on ? MF_CHECKED : 0), 14, L"Smooth transitions between presets");
+    AppendMenuW(m, MF_STRING | (G.app.loud_on ? MF_CHECKED : 0), 15, L"Even out loudness between presets");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (G.app.cue_on ? MF_CHECKED : 0), 8, L"Awareness chime");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)ch, L"Chime sound");
@@ -524,6 +534,8 @@ static void settings_menu(void)
     else if (cmd >= 110 && cmd < 113) { G.prefs.awake = cmd - 110; keep_awake(); }
     else if (cmd == 6) G.app.fade_on = !G.app.fade_on;
     else if (cmd == 7) G.app.wind_on = !G.app.wind_on;
+    else if (cmd == 14) G.app.glide_on = !G.app.glide_on;
+    else if (cmd == 15) G.app.loud_on = !G.app.loud_on;
     else if (cmd == 8) G.app.cue_on = !G.app.cue_on;
     else if (cmd >= 120 && cmd < 124) { G.app.chime_kind = cmd - 120; eb_audio_set_chime_kind(G.audio, G.app.chime_kind); eb_audio_request_chime(G.audio); }
     else if (cmd == 9) eb_audio_request_chime(G.audio);
@@ -583,19 +595,15 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         pick_start();
         save_settings();
         break;
-    case EB_HIT_TRASH:
-        if (h->a < G.app.n_user) {
-            char n[EB_MAX_NAME + 1];
-            wchar_t wn[EB_MAX_NAME + 1], q[128];
-            snprintf(n, sizeof n, "%s", G.app.user[h->a].name);
-            MultiByteToWideChar(CP_UTF8, 0, n, -1, wn, ARRAYSIZE(wn));
-            swprintf(q, ARRAYSIZE(q), L"Delete the preset \"%ls\"?", wn);
-            G.mouse_in = 0;
-            if (MessageBoxW(G.hwnd, q, L"EarBear", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
-                eb_app_delete_user(&G.app, n, now_s());
-                save_settings();
-            }
+    case EB_HIT_DLG_YES:
+        if (G.dlg_user >= 0) {
+            eb_app_delete_user(&G.app, G.dlg_name, now_s());     /* by name: the list cannot have changed under a modal question */
+            save_settings();
         }
+        G.dlg_user = -1;
+        break;
+    case EB_HIT_DLG_NO:
+        G.dlg_user = -1;
         break;
     case EB_HIT_PLUS:
         G.naming = !G.naming;
@@ -741,12 +749,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         redraw();
         return 0;
     case WM_LBUTTONUP:
-        if (G.drag_band >= 0 || G.drag_vol) {
+        {
+            int was = G.drag_band >= 0 || G.drag_vol;
             G.drag_band = -1;
             G.drag_vol = 0;
-            ReleaseCapture();
-            save_settings();
-            redraw();
+            if (GetCapture() == h)
+                ReleaseCapture();
+            if (was) {
+                save_settings();
+                redraw();
+            }
         }
         return 0;
     case WM_CAPTURECHANGED:
@@ -758,15 +770,22 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             int lx, ly, i;
             to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
             i = hit_at(lx, ly);
-            if (i >= 0 && G.hits[i].kind == EB_HIT_SLEEP_ADD) {       /* right click on +5m ... subtracts */
+            if (i >= 0 && G.dlg_user < 0 && G.hits[i].kind == EB_HIT_SLEEP_ADD) {       /* right click on +5m ... subtracts */
                 eb_app_add_sleep(&G.app, -G.hits[i].a, now_s());
                 save_settings();
+                redraw();
+            } else if (i >= 0 && G.dlg_user < 0 && G.hits[i].kind == EB_HIT_PRESET && G.hits[i].b == 2 && G.hits[i].a < G.app.n_user) {
+                /* right click on a user preset: always asks first, inside the window */
+                G.dlg_user = G.hits[i].a;
+                snprintf(G.dlg_name, sizeof G.dlg_name, "%s", G.app.user[G.hits[i].a].name);
+                snprintf(G.dlg_text, sizeof G.dlg_text, "Delete \"%s\"? This cannot be undone.", G.dlg_name);
+                G.naming = 0;
                 redraw();
             }
         }
         return 0;
     case WM_MOUSEWHEEL:
-        if (!G.naming) {
+        if (!G.naming && G.dlg_user < 0) {
             eb_app_set_vol(&G.app, G.app.vol + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 0.03 : -0.03));
             save_settings();
             redraw();
@@ -789,6 +808,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         {
             int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
             double vs = ctrl ? 0.01 : (shift ? 0.10 : 0.05), ls = ctrl ? 1.0 : (shift ? 10.0 : 5.0);
+            if (G.dlg_user >= 0) {
+                if (w == VK_ESCAPE) { G.dlg_user = -1; redraw(); }
+                else if (w == 'Y') { eb_app_delete_user(&G.app, G.dlg_name, now_s()); G.dlg_user = -1; save_settings(); redraw(); }
+                return 0;
+            }
             if (G.naming)
                 return 0;
             if (ctrl && w == 'Q') { quit_app(); return 0; }
@@ -932,6 +956,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     G.inst = inst;
     QueryPerformanceFrequency(&G.freq);
     G.drag_band = -1;
+    G.dlg_user = -1;
     eb_app_init(&G.app, now_s(), (uint64_t)GetTickCount64() * 6364136223846793005ull + (uint64_t)GetCurrentProcessId());
     eb_prefs_default(&G.prefs);
     load_settings();

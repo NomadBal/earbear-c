@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b3
+----------
+- Delete a user preset with a right click on it; always asks, in a box inside the window (Esc cancels, Y confirms).
+- Transitions: at least 2 s, never faster than 15 dB/s per band; option "Smooth transitions between presets".
+- Loudness is evened out by what the ear hears (A-weighted), not only by rms: Rain no longer jumps out after Fireplace.
+  Option "Even out loudness between presets". The WAV export follows it.
+
 0.1.0.0-b2
 ----------
 - Changing preset, reset, lower/raise all and random now glide the bands in 2.5 s instead of jumping (instant while stopped).

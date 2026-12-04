@@ -72,6 +72,8 @@ void eb_app_init(eb_app *a, double now, uint64_t seed)
     a->width = 1.0;
     a->fade_on = 1;
     a->wind_on = 1;
+    a->glide_on = 1;
+    a->loud_on = 1;
     a->duck = 1;
     a->anim.depth = 8; a->anim.count = 2; a->anim.speed = 1.0; a->anim.down = 1;
     def_layers(a);
@@ -113,9 +115,15 @@ static void apply(eb_app *a, const char *name, const double *vals, int reset, do
         a->gl_old[i] = a->db[i];            /* from where it is now, even in the middle of another glide */
         a->goal[i] = vals[i];
     }
+    {
+        double far = 0;
+        for (i = 0; i < EB_BANDS; i++)
+            far = fmax(far, fabs(a->goal[i] - a->gl_old[i]));
+        a->gl_dur = fmax(EB_GLIDE_MIN_S, far / EB_GLIDE_MAX_DBS);
+    }
     a->gl_on = 1;
     a->gl_t0 = now;
-    if (!a->playing) {                      /* nothing is heard while stopped: arrive at once, so playing starts from the final sound */
+    if (!a->playing || !a->glide_on) {                      /* nothing is heard while stopped: arrive at once, so playing starts from the final sound */
         memcpy(a->db, a->goal, sizeof a->db);
         a->gl_on = 0;
     }
@@ -428,7 +436,7 @@ int eb_app_tick(eb_app *a, double now, double dt)
         a->timer_len = a->timer_end >= 0 ? a->timer_end - now : 0.0;
     }
     if (a->gl_on) {
-        double u = (now - a->gl_t0) / EB_GLIDE_S, k;
+        double u = (now - a->gl_t0) / a->gl_dur, k;
         if (u >= 1.0) {
             eb_app_settle(a);
         } else {
@@ -559,6 +567,7 @@ void eb_app_engine_params(const eb_app *a, double now, eb_engine_params *p)
     p->wind = wind_gain(a, now);
     p->playing = a->playing;
     p->fade_on = a->fade_on;
+    p->loud = a->loud_on;
     p->duck_media = a->duck;
     p->slew_active = now < a->slew_until;
     p->safe_active = 0;

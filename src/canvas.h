@@ -41,6 +41,8 @@ void eb_cv_image_nw(eb_canvas *cv, const eb_img *im, double x, double y);
 
 void eb_cv_hline(eb_canvas *cv, int x0, int x1, int y, eb_rgb c);        /* pixels x0 .. x1-1 */
 void eb_cv_vline(eb_canvas *cv, int x, int y0, int y1, eb_rgb c);        /* pixels y0 .. y1-1 */
+/* Tints the whole canvas towards colour c (alpha 0..255): used to dim the window behind a dialog. */
+void eb_cv_shade(eb_canvas *cv, eb_rgb c, int alpha);
 void eb_cv_rect(eb_canvas *cv, int x0, int y0, int x1, int y1, eb_rgb fill, eb_rgb outline);   /* inclusive corners */
 
 int eb_cv_measure(eb_canvas *cv, int font, const char *s);

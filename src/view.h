@@ -17,7 +17,7 @@
 #define EB_VOL_X1 640
 
 enum { EB_HIT_BAND, EB_HIT_VOL, EB_HIT_BTN, EB_HIT_PRESET, EB_HIT_TRASH, EB_HIT_PLUS, EB_HIT_SLEEP_PLAY, EB_HIT_SLEEP_ADD,
-       EB_HIT_SLEEP_RESET, EB_HIT_CLOCK };
+       EB_HIT_SLEEP_RESET, EB_HIT_CLOCK, EB_HIT_DLG_YES, EB_HIT_DLG_NO };
 enum { EB_BTN_GEAR, EB_BTN_HELP, EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_WAVE, EB_BTN_TUNE };
 /* preset chip kinds in EB_HIT_PRESET: b = 0 built-in (a = index in EB_PRESET_NAMES), 1 Random, 2 user (a = index) */
 
@@ -46,6 +46,8 @@ typedef struct {
     const char *msg; eb_rgb msg_col;    /* feedback under the sleep timer title (may hold '\n') */
     const char *tip; int tip_x0, tip_y0, tip_w;     /* tooltip box (left edge, top, width) */
     int squash;                         /* knob pressed: band index, EB_SQUASH_VOL, or -1 */
+    const char *dlg_title, *dlg_text, *dlg_yes;     /* a question box drawn inside the window (NULL title = none); while it is open the
+                                                       hit list holds only its two buttons: EB_HIT_DLG_YES and EB_HIT_DLG_NO */
 } eb_view_state;
 
 #define EB_SQUASH_VOL 100

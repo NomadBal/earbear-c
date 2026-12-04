@@ -16,6 +16,7 @@ typedef struct {
     double tape, width;
     eb_binaural bin; eb_swell sw; eb_rhythm rh;
     int minutes;
+    int loud;                       /* same loudness rule as live playback */
 } eb_export_job;
 
 /* Starts the export to `path`. Returns 0 if the thread started, 1 if one is already running or the thread failed. */

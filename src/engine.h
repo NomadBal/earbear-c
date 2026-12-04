@@ -29,6 +29,7 @@ typedef struct {
     double tape;                    /* pitch drift -1..1 */
     double wind;                    /* sleep wind-down gain 1..0 */
     int playing, fade_on, duck_media;
+    int loud;                       /* even out the loudness the ear hears (A-weighted) between presets, not only the rms */
     int slew_active;                /* a preset change is gliding in */
     int safe_active;                /* a recent start or volume jump: rises are slow */
     eb_binaural bin;
@@ -46,7 +47,7 @@ int eb_engine_chiming(const eb_engine *e);
 int eb_engine_set_chime_kind(eb_engine *e, int kind);
 
 /* Loudness trim of a set of band levels (keeps the perceived loudness constant across presets). */
-double eb_engine_trim_for(const eb_engine *e, const double db[EB_BANDS]);
+double eb_engine_trim_for(const eb_engine *e, const double db[EB_BANDS], int loud);
 
 /* One block. out gets EB_HOP stereo frames, interleaved float. Returns 1 if the block holds sound, 0 if the engine is
  * silent and paused (out is then zeroed and the caller can sleep longer), -1 on an internal error. */
@@ -54,7 +55,7 @@ int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out);
 
 /* Offline render for the WAV export: one block of the current sound with the same trim as live. fade 0..1 is applied
  * as in the Python export. out: EB_HOP stereo frames, interleaved float in -1..1. */
-int eb_engine_render_block(eb_engine *e, const double db[EB_BANDS], double tape, double width, const eb_binaural *bin,
+int eb_engine_render_block(eb_engine *e, const double db[EB_BANDS], int loud, double tape, double width, const eb_binaural *bin,
                            const eb_swell *sw, const eb_rhythm *rh, double fade, float *out);
 
 /* exposed for tests */

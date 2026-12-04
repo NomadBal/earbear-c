@@ -30,7 +30,7 @@ struct eb_engine {
     double tail[2][H];
     double cur[EB_BANDS], mcur, dcur, safe_g, trim, tcur;
     double swd, swph, swj, bcur, phl, phr;
-    double lf[NB], shape[NB], win[N], ref, norm;
+    double lf[NB], shape[NB], win[N], ref, norm, awt[NB], ref_a;
     int maxn;
     double *rbuf[2];
     event ev[MAX_EVENTS];
@@ -91,6 +91,37 @@ static double power(eb_engine *e, const double *db, double tape)
     for (k = 0; k < NB; k++)
         s += e->gbuf[k] * e->gbuf[k];
     return s;
+}
+
+/* A-weighting as a power gain at frequency f (1 at 1 kHz) */
+static double a_weight(double f)
+{
+    double f2 = f * f, ra = pow(12194.0, 2) * f2 * f2 / ((f2 + 20.6 * 20.6) * sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) * (f2 + pow(12194.0, 2)));
+    return ra * ra * pow(10.0, 0.2);
+}
+
+static double power_a(eb_engine *e, const double *db)
+{
+    double s = 0.0;
+    int k;
+    amp(e, db, 0.0, e->gbuf);
+    for (k = 0; k < NB; k++)
+        s += e->gbuf[k] * e->gbuf[k] * e->awt[k];
+    return s;
+}
+
+/* Loudness trim of a set of levels. Always the flat-power trim of the Python engine (constant rms). With `loud` set it is moved by the
+ * difference of the A-weighted level to that of pink noise: presets that the ear hears louder than their rms (Rain, voices) come down by that
+ * difference, up to 9 dB; presets it hears quieter (Fireplace, Sea, Brown) come up by 80% of it, at most 2 dB. The small boost limit is a safety
+ * choice: low frequency energy is what drives speakers and headphones hardest, and a boost that the ear barely notices is not worth that. */
+static double trim_of(eb_engine *e, const double *db, int loud)
+{
+    double p = fmax(power(e, db, 0.0), 1e-9), t = sqrt(e->ref / p);
+    if (loud) {
+        double pa = fmax(power_a(e, db), 1e-12), diff = 10.0 * log10(e->ref_a / pa) - 10.0 * log10(e->ref / p);
+        t *= pow(10.0, (diff < 0 ? clampd(diff, -9.0, 0.0) : clampd(0.8 * diff, 0.0, 2.0)) / 20.0);
+    }
+    return fmin(10.0, t);
 }
 
 static void free_waves(eb_engine *e)
@@ -173,10 +204,13 @@ static int setup(eb_engine *e, int fs)
     }
     for (k = 0; k < N; k++)
         e->win[k] = sin(M_PI * (k + 0.5) / N);
+    for (k = 0; k < NB; k++)
+        e->awt[k] = k == 0 ? 0.0 : a_weight((double)k * fs / N);
     for (k = 0; k < EB_BANDS; k++)
         pink[k] = -3.0 * k;
     dbv(pink, pdb);
     e->ref = power(e, pdb, 0.0);
+    e->ref_a = power_a(e, pdb);
     e->norm = N / (2 * sqrt(e->ref));
     e->maxn = (int)(fs * 0.6);
     free(e->rbuf[0]); free(e->rbuf[1]);
@@ -241,12 +275,11 @@ void eb_engine_reset_layers(eb_engine *e)
     e->nev = 0; e->rkey_cyc = -1; e->swd = 0; e->bcur = 0;
 }
 
-double eb_engine_trim_for(const eb_engine *e, const double db[EB_BANDS])
+double eb_engine_trim_for(const eb_engine *e, const double db[EB_BANDS], int loud)
 {
-    double v[EB_BANDS], p;
+    double v[EB_BANDS];
     dbv(db, v);
-    p = power((eb_engine *)e, v, 0.0);
-    return fmin(10.0, sqrt(e->ref / fmax(p, 1e-9)));
+    return trim_of((eb_engine *)e, v, loud);
 }
 
 /* ---- layers ---- */
@@ -678,13 +711,13 @@ int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out)
     if (mt == 0 && e->mcur < 1e-5) {
         e->mcur = 0.0;
         memcpy(e->cur, p->target_db, sizeof e->cur);       /* already final levels: EB_DB_OFF for a band that is off */
-        e->tcur = fmin(10.0, sqrt(e->ref / fmax(power(e, e->cur, 0.0), 1e-9)));
+        e->tcur = trim_of(e, e->cur, p->loud);
         memset(out, 0, sizeof(float) * 2 * H);
         return 0;
     }
     for (i = 0; i < EB_BANDS; i++)
         e->cur[i] += (p->target_db[i] - e->cur[i]) * (p->slew_active ? 0.08 : 0.35);
-    tn = fmin(10.0, sqrt(e->ref / fmax(power(e, e->cur, 0.0), 1e-9)));
+    tn = trim_of(e, e->cur, p->loud);
     if (e->tcur < 0)
         e->tcur = tn;
     e->trim = tn;
@@ -716,14 +749,14 @@ int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out)
     return 1;
 }
 
-int eb_engine_render_block(eb_engine *e, const double db[EB_BANDS], double tape, double width, const eb_binaural *bin,
+int eb_engine_render_block(eb_engine *e, const double db[EB_BANDS], int loud, double tape, double width, const eb_binaural *bin,
                            const eb_swell *sw, const eb_rhythm *rh, double fade, float *out)
 {
     double v[EB_BANDS], gain;
     int i;
     dbv(db, v);
     memcpy(e->cur, v, sizeof v);
-    e->trim = eb_engine_trim_for(e, db);
+    e->trim = trim_of(e, v, loud);
     gain = 0.1 * e->trim;
     if (hop(e, e->cur, tape, width, sw, bin, rh))
         return 1;

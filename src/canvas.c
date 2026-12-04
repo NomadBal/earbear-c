@@ -71,6 +71,17 @@ static uint8_t blend(int dst, int src, int a)
     return (uint8_t)(((t >> 8) + t) >> 8);
 }
 
+void eb_cv_shade(eb_canvas *cv, eb_rgb c, int alpha)
+{
+    size_t i, n = (size_t)cv->w * cv->h;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 255) alpha = 255;
+    for (i = 0; i < n; i++) {
+        uint8_t *p = cv->bgra + i * 4;
+        p[0] = blend(p[0], c.b, alpha); p[1] = blend(p[1], c.g, alpha); p[2] = blend(p[2], c.r, alpha);
+    }
+}
+
 static void paste(eb_canvas *cv, const eb_img *im, int x0, int y0)
 {
     int x, y;

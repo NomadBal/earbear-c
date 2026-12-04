@@ -36,7 +36,9 @@ typedef struct {
     eb_rng rng;
     char toast[96]; int toast_level; double toast_until;
     int trim_dirty;                 /* unused since b2: the engine follows the loudness itself; kept so older callers compile */
-    int gl_on; double gl_t0, gl_old[EB_BANDS], goal[EB_BANDS];   /* band glide: db moves from gl_old to goal */
+    int glide_on;                   /* option: smooth transitions */
+    int loud_on;                    /* option: even out the loudness the ear hears between presets */
+    int gl_on; double gl_dur, gl_t0, gl_old[EB_BANDS], goal[EB_BANDS];   /* band glide: db moves from gl_old to goal */
     int dirty;                      /* something visible changed */
     int cue_every_min, cue_on; double cue_acc;
     int chime_kind;
@@ -48,10 +50,12 @@ enum { EB_EV_TIMER_ENDED = 1, EB_EV_CUE = 2 };
 
 void eb_app_init(eb_app *a, double now, uint64_t seed);
 
-/* Every change of the bands as a whole (preset, reset, level, random) glides there in EB_GLIDE_S seconds instead of jumping, so the
- * sound never lurches. A hand drag of one band cancels the glide. db[] is what is shown and heard now; eb_app_goal() is where it is
+/* Every change of the bands as a whole (preset, reset, level, random) glides there instead of jumping, so the sound never lurches.
+ * Duration = max(EB_GLIDE_MIN_S, biggest band change / EB_GLIDE_MAX_DBS): a small change takes 2 s, a full swing of 60 dB takes 4 s.
+ * Can be switched off (glide_on = 0): then changes are instant. A hand drag of one band cancels the glide. db[] is what is shown and heard now; eb_app_goal() is where it is
  * going (what gets saved). eb_app_settle() finishes a glide at once (tests, quit). */
-#define EB_GLIDE_S 2.5
+#define EB_GLIDE_MIN_S 2.0     /* a change never takes less than this */
+#define EB_GLIDE_MAX_DBS 15.0  /* no band moves faster than this: 30 dB (25% -> 75% of the slider) in 2 s */
 const double *eb_app_goal(const eb_app *a);
 void eb_app_settle(eb_app *a);
 

@@ -52,7 +52,7 @@ static DWORD WINAPI worker(LPVOID arg)
         double fade = (double)n * EB_HOP / (3.0 * FS), tail = (double)(hops - n) * EB_HOP / (3.0 * FS);
         if (tail < fade) fade = tail;
         if (fade > 1.0) fade = 1.0;
-        if (eb_engine_render_block(e, db, c->job.tape, c->job.width, &c->job.bin, &c->job.sw, &c->job.rh, fade, blk)) {
+        if (eb_engine_render_block(e, db, c->job.loud, c->job.tape, c->job.width, &c->job.bin, &c->job.sw, &c->job.rh, fade, blk)) {
             err = ERROR_INVALID_DATA;
             goto end;
         }

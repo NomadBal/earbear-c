@@ -45,11 +45,24 @@ Taken by Andrea on 2026-12-04, except where marked open.
     (duck_media) but nothing sets it yet. Listed in FEATURE_PARITY as open.
 17. Preset chips (Andrea, 2026-12-04, after the first Windows test): the chips of the PRESETS card are a little bigger than in Python (32 px
     high instead of 28, 6 px more padding). Deliberate difference; the sleep timer chips stay 28 px. The mockups are not redrawn for this.
-18. Deleting a user preset asks for confirmation (native Yes/No box, default No). Python deletes at once.
-19. Transitions (Andrea, 2026-12-04): a change of the bands as a whole (preset, reset, lower/raise all, random) glides to the new levels in
-    2.5 s (smoothstep) instead of jumping; the sliders move visibly. While stopped it arrives at once. Dragging one band by hand wins over
-    a glide. The Python engine only smoothed inside the audio engine, the sliders jumped.
+18. Deleting a user preset (Andrea, 2026-12-04, replaces the first version): right-click on the preset chip, always asks first. The question
+    is a box drawn inside the window in the style of the cards (dimmed player behind, centred in the window, Cancel / Delete; Esc cancels, Y
+    confirms), not a native dialog. The trash icon stays on the chip as a hint; a left click on the chip just selects the preset. Python
+    deletes with a left click on the icon, without asking.
+19. Transitions (Andrea, 2026-12-04): a change of the bands as a whole (preset, reset, lower/raise all, random) glides to the new levels
+    (smoothstep) instead of jumping; the sliders move visibly. Duration = max(2 s, biggest band change / 15 dB per s): never faster than
+    15 dB/s per band (the speed of going from 25% to 75% of the slider, 30 dB, in 2 s), never shorter than 2 s; a full 60 dB swing takes
+    4 s. While stopped it arrives at once. Dragging one band by hand wins over a glide. Option in the gear menu: Smooth transitions
+    between presets (default on; off = instant). The Python engine only smoothed inside the audio engine, the sliders jumped.
 20. Loudness trim (found while doing 19): the engine now computes the trim from the bands that are sounding, block by block, and applies it
     separately from the volume smoothing. In Python the trim jumps to the new preset's value while the level catches up slowly, which
     can overshoot (measured in C with the same logic: up to x3.6 louder than the settled level on Heartbeat -> Ultra when combined with a
     glide). Test: tests/test_switch.c (worst case now x1.26 of the settled level). Steady state is unchanged.
+21. Loudness between presets (Andrea, 2026-12-04: Fireplace -> Rain was still a shock). Measured: all presets have the same rms, but the ear
+    (A-weighted level) hears Rain 9.4 dB louder than Fireplace. So the trouble was the sound, not the transition. New rule on top of the
+    flat-power trim: the trim is moved by the difference between the A-weighted level of the preset and that of pink noise. Louder-sounding
+    presets come down by that difference (up to 9 dB: Rain -3.0, Voice mask -2.6); quieter-sounding ones come up by 80% of it, at most
+    +2 dB (Fireplace +2.0). The small boost limit is a safety choice (bass is what drives speakers hardest). Result: Rain minus Fireplace
+    4.4 dB instead of 9.4 dB. Option in the gear menu: Even out loudness between presets (default on; off = Python behaviour). The WAV
+    export follows the same option. A residual 4 dB step up from Fireplace to Rain remains by design; the limits can be moved if it is
+    still too much (tests: tests/test_loudness.c, tests/test_switch.c, which checks that no moment of a switch is louder than the louder end).

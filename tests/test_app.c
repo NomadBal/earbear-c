@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Tests of src/app.c. Reads 'text<TAB>minutes' lines from the file given as argv[1] (made by tests/parse_cases.py from the
  * Python parse_minutes, 'None' = not understood) and compares; then checks a few rules of the program state. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,7 +40,20 @@ int main(int argc, char **argv)
     eb_app_tick(&a, 101.0, 0.06);
     CHECK(a.db[3] < -9 && a.db[3] > -30, "half way after 1 s: %g", a.db[3]);
     eb_app_tick(&a, 103.0, 0.06);
-    CHECK(a.db[3] == -9 && !a.gl_on, "arrived after 2.5 s: %g", a.db[3]);
+    CHECK(a.db[3] == -9 && !a.gl_on, "arrived after 2 s: %g", a.db[3]);
+    /* duration: 2 s minimum, and never faster than 15 dB/s per band */
+    eb_app_use_preset(&a, "Brown", 200);                 /* biggest change: 54 - 9... */
+    CHECK(a.gl_dur >= 2.0 && a.gl_dur <= 4.0 + 1e-9, "duration %g", a.gl_dur);
+    {
+        double far = 0; int k;
+        for (k = 0; k < 10; k++) far = fmax(far, fabs(a.goal[k] - a.gl_old[k]));
+        CHECK(far / a.gl_dur <= EB_GLIDE_MAX_DBS + 1e-9, "speed %g dB/s", far / a.gl_dur);
+    }
+    eb_app_settle(&a);
+    a.glide_on = 0;
+    eb_app_use_preset(&a, "Pink", 300);
+    CHECK(a.db[3] == -9 && !a.gl_on, "glide off: instant");
+    a.glide_on = 1;
     CHECK(eb_app_use_preset(&a, "Nope", 100) == 1, "unknown preset");
     eb_app_use_preset(&a, "Train", 100);
     CHECK(a.rh.on && a.rh.pattern == EB_RH_TRAIN && a.rh.bpm == 46.0 && a.sw.on, "Train layers");

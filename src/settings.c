@@ -97,6 +97,8 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
         else if (!strcmp(key, "fade")) a->fade_on = atoi(val) != 0;
         else if (!strcmp(key, "wind_down")) a->wind_on = atoi(val) != 0;
         else if (!strcmp(key, "duck")) a->duck = atoi(val) != 0;
+        else if (!strcmp(key, "glide")) a->glide_on = atoi(val) != 0;
+        else if (!strcmp(key, "loudness")) a->loud_on = atoi(val) != 0;
         else if (!strcmp(key, "chime_on")) a->cue_on = atoi(val) != 0;
         else if (!strcmp(key, "chime_every")) a->cue_every_min = (int)clampd(atof(val), 1, 240);
         else if (!strcmp(key, "chime_kind")) a->chime_kind = (int)clampd(atof(val), 0, 3);
@@ -200,7 +202,7 @@ size_t eb_settings_format(const eb_app *a, const eb_prefs *p, char *buf, size_t 
     bands_text(eb_app_goal(a), bt, sizeof bt);
     pos = put(buf, cap, pos, "bands=%s\n", bt);
     pos = put(buf, cap, pos, "preset=%s\n", a->cur);
-    pos = put(buf, cap, pos, "sleep_minutes=%d\nfade=%d\nwind_down=%d\nduck=%d\n", a->sleep_minutes, a->fade_on, a->wind_on, a->duck);
+    pos = put(buf, cap, pos, "sleep_minutes=%d\nfade=%d\nwind_down=%d\nduck=%d\nglide=%d\nloudness=%d\n", a->sleep_minutes, a->fade_on, a->wind_on, a->duck, a->glide_on, a->loud_on);
     pos = put(buf, cap, pos, "chime_on=%d\nchime_every=%d\nchime_kind=%d\n", a->cue_on, a->cue_every_min, a->chime_kind);
     pos = put(buf, cap, pos, "theme=%s\ntopmost=%d\ntray=%d\nmedia_keys=%d\nawake=%d\nhotkey=%d\nexport_min=%d\n", p->light ? "light" : "dark", p->topmost, p->tray, p->media_keys, p->awake, p->hotkey, p->export_min);
     if (p->has_pos)

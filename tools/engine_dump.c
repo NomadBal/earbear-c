@@ -45,7 +45,7 @@ int main(int argc, char **argv)
         if (!f)
             return 1;
         for (b = 0; b < 200; b++) {
-            if (eb_engine_render_block(e, CASES[i].db, CASES[i].tape, CASES[i].width, &CASES[i].bin, &CASES[i].sw, &CASES[i].rh, 1.0, blk))
+            if (eb_engine_render_block(e, CASES[i].db, 0, CASES[i].tape, CASES[i].width, &CASES[i].bin, &CASES[i].sw, &CASES[i].rh, 1.0, blk))
                 return 2;
             fwrite(blk, sizeof(float), EB_HOP * 2, f);
         }

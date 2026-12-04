@@ -138,9 +138,7 @@ static int chips(const ctx *c, double x, double y, double w, const chip *items, 
             if (it->trash)
                 eb_cv_image_center_free(c->cv, eb_gfx_trash(13, th->dim.r, th->dim.g, th->dim.b), cx + cw - 16, cy + h / 2.0);
             if (it->hk)
-                hit((int)cx, (int)cy, (int)cx + cw - extra, (int)cy + h, it->hk - 1, it->ha, it->hb, it->tip);
-            if (it->trash)
-                hit((int)cx + cw - 26, (int)cy, (int)cx + cw, (int)cy + h, EB_HIT_TRASH, it->ha, 0, "Delete this preset");
+                hit((int)cx, (int)cy, (int)cx + cw, (int)cy + h, it->hk - 1, it->ha, it->hb, it->tip);
         }
         cx += cw + gap;
     }
@@ -406,6 +404,7 @@ static int player(const ctx *c, const eb_view_state *st)
         items[n].color = eb_name_color(st->user[i]);
         items[n].trash = 1;
         items[n].hk = EB_HIT_PRESET + 1; items[n].ha = i; items[n].hb = 2;
+        items[n].tip = "Right-click to delete this preset";
         n++;
     }
     if (st->n_user < EB_MAX_USER_PRESETS) {
@@ -480,6 +479,34 @@ int eb_view_height(const eb_text_ops *text, const eb_view_state *st)
     return h;
 }
 
+/* A question box in the style of the program's cards, centred in the window, over a dimmed player. Only its two buttons can be hit. */
+static void dialog(const ctx *c, const eb_view_state *st)
+{
+    const eb_theme *th = c->th;
+    const int W = c->cv->w, H = c->cv->h, bw = 440, bh = 170, hh = 40;
+    int x0 = (W - bw) / 2, y0 = (H - bh) / 2;
+    chip items[2];
+    int w1, w2;
+    double bx;
+    eb_cv_shade(c->cv, th->bg, 170);
+    if (rec_state && rec_state->hits)
+        rec_state->n_hits = 0;
+    frame_at(c, W / 2.0, H / 2.0, bw, bh, 18, th->line, th->panel_hi, eb_mix(th->bg, th->panel, 0.4), hh);
+    eb_cv_text(c->cv, x0 + 18, y0 + hh / 2.0, st->dlg_title, EB_FONT_HEAD, th->txt, EB_ANCHOR_W);
+    eb_cv_text(c->cv, x0 + 24, y0 + hh + 30, st->dlg_text, EB_FONT_ITEM, th->fg, EB_ANCHOR_W);
+    memset(items, 0, sizeof items);
+    items[0].text = "Cancel";
+    items[0].hk = EB_HIT_DLG_NO + 1;
+    items[1].text = st->dlg_yes ? st->dlg_yes : "OK";
+    items[1].has_color = 1;
+    items[1].color = th->red;
+    items[1].hk = EB_HIT_DLG_YES + 1;
+    w1 = eb_cv_measure(c->meas, EB_FONT_ITEM, items[0].text) + 32;
+    w2 = eb_cv_measure(c->meas, EB_FONT_ITEM, items[1].text) + 32;
+    bx = x0 + bw - 24 - (w1 + 8 + w2);
+    chips(c, bx, y0 + bh - 24 - 32, w1 + w2 + 20, items, 2, 2);
+}
+
 int eb_view_player(eb_canvas *cv, const eb_view_state *st)
 {
     ctx c;
@@ -494,6 +521,8 @@ int eb_view_player(eb_canvas *cv, const eb_view_state *st)
         rec_state->n_hits = 0;
     {
         int h = player(&c, st);
+        if (st->dlg_title)
+            dialog(&c, st);
         rec_state = NULL;
         return h;
     }
