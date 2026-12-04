@@ -366,12 +366,15 @@ static void do_export(void)
 {
     OPENFILENAMEW o;
     wchar_t path[MAX_PATH * 2] = L"earbear.wav";
+    char suggest[128];
     eb_export_job job;
     int i;
     if (eb_export_running()) {
         say("An export is already running: wait for it to finish", 5, 1);
         return;
     }
+    if (eb_app_export_name(&G.app, G.prefs.export_min, suggest, sizeof suggest))
+        MultiByteToWideChar(CP_UTF8, 0, suggest, -1, path, ARRAYSIZE(path));
     ZeroMemory(&o, sizeof o);
     o.lStructSize = sizeof o;
     o.hwndOwner = G.hwnd;
@@ -510,8 +513,6 @@ static void settings_menu(void)
     AppendMenuW(m, MF_POPUP, (UINT_PTR)aw, L"Keep awake while playing");
     AppendMenuW(m, MF_STRING | (G.app.fade_on ? MF_CHECKED : 0), 6, L"Fade in and out");
     AppendMenuW(m, MF_STRING | (G.app.wind_on ? MF_CHECKED : 0), 7, L"Wind down at the end of the sleep timer");
-    AppendMenuW(m, MF_STRING | (G.app.glide_on ? MF_CHECKED : 0), 14, L"Smooth transitions between presets");
-    AppendMenuW(m, MF_STRING | (G.app.loud_on ? MF_CHECKED : 0), 15, L"Even out loudness between presets");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (G.app.cue_on ? MF_CHECKED : 0), 8, L"Awareness chime");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)ch, L"Chime sound");
@@ -534,8 +535,6 @@ static void settings_menu(void)
     else if (cmd >= 110 && cmd < 113) { G.prefs.awake = cmd - 110; keep_awake(); }
     else if (cmd == 6) G.app.fade_on = !G.app.fade_on;
     else if (cmd == 7) G.app.wind_on = !G.app.wind_on;
-    else if (cmd == 14) G.app.glide_on = !G.app.glide_on;
-    else if (cmd == 15) G.app.loud_on = !G.app.loud_on;
     else if (cmd == 8) G.app.cue_on = !G.app.cue_on;
     else if (cmd >= 120 && cmd < 124) { G.app.chime_kind = cmd - 120; eb_audio_set_chime_kind(G.audio, G.app.chime_kind); eb_audio_request_chime(G.audio); }
     else if (cmd == 9) eb_audio_request_chime(G.audio);

@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b4
+----------
+- The export suggests a file name: <preset>-<minutes>min.wav, or custom-<minutes>min.wav after hand edits.
+- The exe is named earbearc-<version>.exe.
+- Smooth transitions and loudness evening stay on but have no menu entry; switch them off in settings.ini (glide=0, loudness=0).
+- Trash icon removed from the user preset chips (right click deletes).
+
 0.1.0.0-b3
 ----------
 - Delete a user preset with a right click on it; always asks, in a box inside the window (Esc cancels, Y confirms).

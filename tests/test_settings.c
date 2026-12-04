@@ -92,6 +92,21 @@ int main(void)
         }
         CHECK(1, "fuzz loop finished");
     }
+    /* export file name */
+    {
+        char nm[128];
+        eb_app_init(&b, 0, 6);
+        eb_app_use_preset(&b, "Fireplace", 0);
+        eb_app_export_name(&b, 10, nm, sizeof nm);
+        CHECK(!strcmp(nm, "Fireplace-10min.wav"), "name '%s'", nm);
+        eb_app_set_band(&b, 2, -12);
+        eb_app_export_name(&b, 30, nm, sizeof nm);
+        CHECK(!strcmp(nm, "custom-30min.wav"), "edited preset is custom: '%s'", nm);
+        snprintf(b.cur, sizeof b.cur, "a/b:c*?.");
+        eb_app_export_name(&b, 5, nm, sizeof nm);
+        CHECK(!strcmp(nm, "a_b_c__-5min.wav"), "illegal characters: '%s'", nm);
+        CHECK(eb_app_export_name(&b, 5, nm, 8) == 0, "too small a buffer");
+    }
     /* WAV */
     CHECK(eb_wav_header(h, 44100, 44100) == 44, "header size");
     CHECK(!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVEfmt ", 8) && !memcmp(h + 36, "data", 4), "header tags");

@@ -197,7 +197,7 @@ size_t eb_settings_format(const eb_app *a, const eb_prefs *p, char *buf, size_t 
     size_t pos = 0;
     char bt[160];
     int i;
-    pos = put(buf, cap, pos, "# EarBear settings. Plain text: edit at your own risk, a damaged line is ignored.\n");
+    pos = put(buf, cap, pos, "# EarBear settings. Plain text: edit at your own risk, a damaged line is ignored.\n# glide=1 smooth transitions between presets, loudness=1 even out loudness between presets (0 = off, no menu entry).\n");
     pos = put(buf, cap, pos, "volume=%g\n", a->vol);
     bands_text(eb_app_goal(a), bt, sizeof bt);
     pos = put(buf, cap, pos, "bands=%s\n", bt);

@@ -16,7 +16,7 @@ compact view are not drawn yet. See `docs/FEATURE_PARITY.md` for what is built a
 
 ## Build (Linux, MinGW-w64)
     make test   # unit tests of the pure modules, native gcc with sanitizers (PY= EBPY= adds the Python minute-parser comparison)
-    make exe    # build/earbearc.exe
+    make exe    # build/earbearc-<version>.exe
 
 ## Layout
 | Path | What it is |

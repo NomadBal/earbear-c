@@ -402,7 +402,6 @@ static int player(const ctx *c, const eb_view_state *st)
         items[n].state = st->cur_preset && !strcmp(st->cur_preset, st->user[i]);
         items[n].has_color = 1;
         items[n].color = eb_name_color(st->user[i]);
-        items[n].trash = 1;
         items[n].hk = EB_HIT_PRESET + 1; items[n].ha = i; items[n].hb = 2;
         items[n].tip = "Right-click to delete this preset";
         n++;

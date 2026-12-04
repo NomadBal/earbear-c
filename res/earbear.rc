@@ -19,7 +19,7 @@ BEGIN
             VALUE "FileDescription", "EarBear - ambient noise generator"
             VALUE "FileVersion", EB_VERSION_STR
             VALUE "InternalName", "EarBear"
-            VALUE "OriginalFilename", "earbearc.exe"
+            VALUE "OriginalFilename", EB_ORIG_NAME
             VALUE "ProductName", "EarBear"
             VALUE "ProductVersion", EB_VERSION_STR
         END

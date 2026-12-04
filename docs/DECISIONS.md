@@ -49,7 +49,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
     is a box drawn inside the window in the style of the cards (dimmed player behind, centred in the window, Cancel / Delete; Esc cancels, Y
     confirms), not a native dialog. The trash icon stays on the chip as a hint; a left click on the chip just selects the preset. Python
     deletes with a left click on the icon, without asking.
-    TO DO next work session (Andrea, 2026-12-04): remove the trash icon from the user preset chips (width, hint and hit area go with it).
+    The trash icon was removed from the chips in 0.1.0.0-b4 (Andrea's request); the chip's hint says Right-click to delete.
 19. Transitions (Andrea, 2026-12-04): a change of the bands as a whole (preset, reset, lower/raise all, random) glides to the new levels
     (smoothstep) instead of jumping; the sliders move visibly. Duration = max(2 s, biggest band change / 15 dB per s): never faster than
     15 dB/s per band (the speed of going from 25% to 75% of the slider, 30 dB, in 2 s), never shorter than 2 s; a full 60 dB swing takes
@@ -65,5 +65,10 @@ Taken by Andrea on 2026-12-04, except where marked open.
     presets come down by that difference (up to 9 dB: Rain -3.0, Voice mask -2.6); quieter-sounding ones come up by 80% of it, at most
     +2 dB (Fireplace +2.0). The small boost limit is a safety choice (bass is what drives speakers hardest). Result: Rain minus Fireplace
     4.4 dB instead of 9.4 dB. Option in the gear menu: Even out loudness between presets (default on; off = Python behaviour). The WAV
-    export follows the same option. A residual 4 dB step up from Fireplace to Rain remains by design; the limits can be moved if it is
+    export follows the same option. (b4, Andrea liked the effect, Fireplace sounds better: no menu entries any more, both rules stay ON by
+    default; they remain in the code and can be switched off by editing settings.ini with Notepad: glide=0, loudness=0.) A residual 4 dB step up from Fireplace to Rain remains by design; the limits can be moved if it is
     still too much (tests: tests/test_loudness.c, tests/test_switch.c, which checks that no moment of a switch is louder than the louder end).
+22. Export file name (Andrea, 2026-12-04): the save dialog suggests <preset>-<minutes>min.wav, for example Fireplace-10min.wav, or
+    custom-<minutes>min.wav when the bands were edited by hand after choosing a preset (no preset highlighted). Illegal characters become _.
+23. Exe name: earbearc-<version>.exe (for example earbearc-0.1.0.0-b4.exe); the same string is in the version resource. Files in the
+    builds folder carry the same name. The single-instance check and the settings folder do not depend on the file name.

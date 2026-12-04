@@ -337,6 +337,27 @@ void eb_app_delete_user(eb_app *a, const char *name, double now)
     }
 }
 
+size_t eb_app_export_name(const eb_app *a, int minutes, char *out, size_t cap)
+{
+    char base[EB_MAX_NAME * 4 + 1];
+    size_t i, n = 0;
+    int w;
+    const char *src = a->cur[0] ? a->cur : "custom";
+    for (i = 0; src[i] && n < sizeof base - 1; i++) {
+        unsigned char ch = (unsigned char)src[i];
+        base[n++] = (ch < 32 || strchr("\\/:*?\"<>|", ch)) ? '_' : (char)ch;
+    }
+    while (n > 0 && (base[n - 1] == '.' || base[n - 1] == ' '))
+        n--;
+    if (n == 0) {
+        memcpy(base, "custom", 6);
+        n = 6;
+    }
+    base[n] = 0;
+    w = snprintf(out, cap, "%s-%dmin.wav", base, minutes);
+    return w > 0 && (size_t)w < cap ? (size_t)w : 0;
+}
+
 /* ---- parse_minutes: 1:30, 1:30:00, 90, 90m, 2h, 1h30, 1h 30m ---- */
 static int read_num(const char **p, double *out)
 {

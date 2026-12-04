@@ -87,6 +87,10 @@ double eb_app_shown_db(const eb_app *a, int i);
 void eb_app_view_state(const eb_app *a, double now, const eb_theme *th, eb_view_state *st);
 void eb_app_engine_params(const eb_app *a, double now, eb_engine_params *p);
 
+/* Suggested file name of a WAV export: "<preset>-<minutes>min.wav", or "custom-<minutes>min.wav" when no preset is active (the bands
+ * were edited by hand). Characters Windows does not allow in a file name become '_'. UTF-8. Returns the length, 0 if cap is too small. */
+size_t eb_app_export_name(const eb_app *a, int minutes, char *out, size_t cap);
+
 /* "1:30", "90m", "2h", "1h30" ... -> minutes, or -1 when not understood */
 int eb_parse_minutes(const char *text);
 
