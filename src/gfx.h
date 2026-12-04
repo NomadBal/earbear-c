@@ -47,6 +47,8 @@ eb_img *eb_gfx_icon(const char *kind, int d, uint8_t r, uint8_t g, uint8_t b);
 eb_img *eb_gfx_lcd(const char *text, int h, const uint8_t lit[3], const uint8_t ghost[3]);
 
 /* Knob pressed under a finger: p0 = 2 (round) or 4 (squircle), t from 0 to 1. Same as squash_arr. */
+/* Outline of a w x h control, `grow` px larger on every side, with the given opacity (ripple_arr). */
+eb_img *eb_gfx_ripple(int w, int h, int grow, double bt, const uint8_t col[3], double alpha, double r);
 eb_img *eb_gfx_squash(int d, const eb_layer *layers, int n, double p0, double t);
 
 #endif

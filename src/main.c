@@ -13,6 +13,7 @@
 #include <string.h>
 #include "app.h"
 #include "audio.h"
+#include "bear.h"
 #include "export.h"
 #include "hotkeys.h"
 #include "log.h"
@@ -24,6 +25,8 @@
 #include "win_text.h"
 
 #define TIMER_TICK 1
+#define TIMER_ANIM 2
+#define MAX_FX 16
 #define TICK_MS 60
 #define WM_AUDIO_EVENT (WM_APP + 4)
 #define MAX_HITS 160
@@ -75,11 +78,22 @@ typedef struct {
     int pdib_h;
     char *log_text;
     char about[4][300];
+    /* animations */
+    struct { eb_hit r; int panel; double t0; } fx[MAX_FX];
+    int n_fx;
+    double sqv[EB_BANDS + 1], last_anim;      /* squash of the knobs, 0..1 */
+    double grow_t0; int grow_oy;               /* panel growing out of its button (t0 = 0: not running) */
+    double egg_t0, egg_last; int egg_clicks;   /* easter egg */
+    unsigned char egg_buf[64 * 64 * 4];
+    int anim_on;
     int cfg_dirty;
     double cfg_t;                           /* time of the last write to disk */
 } state;
 
 static state G;
+
+static double spring(double t);
+static void redraw(void);
 
 static double now_s(void)
 {
@@ -225,7 +239,21 @@ static void build_state(eb_view_state *st)
         WideCharToMultiByte(CP_UTF8, 0, G.name_buf, -1, G.name_utf8, sizeof G.name_utf8, NULL, NULL);
         st->name_text = G.name_utf8;
     }
-    st->squash = G.drag_band >= 0 ? G.drag_band : (G.drag_vol ? EB_SQUASH_VOL : -1);
+    {
+        static eb_fx fxv[MAX_FX];
+        int i, n = 0;
+        for (i = 0; i <= EB_BANDS; i++) {
+            double u = G.sqv[i], e = u * u * (3 - 2 * u);
+            st->squash_u[i] = floor(8 * e + 0.5) / 8.0;
+        }
+        for (i = 0; i < G.n_fx; i++)
+            if (!G.fx[i].panel) {
+                int step = (int)((now - G.fx[i].t0) / 0.3 * 6);
+                fxv[n].x0 = G.fx[i].r.x0; fxv[n].y0 = G.fx[i].r.y0; fxv[n].x1 = G.fx[i].r.x1; fxv[n].y1 = G.fx[i].r.y1; fxv[n].step = step;
+                n++;
+            }
+        st->fx = fxv; st->n_fx = n;
+    }
     st->sett = G.panel == EB_PANEL_SETT;
     st->about = G.panel == EB_PANEL_ABOUT;
     st->ext = G.panel == EB_PANEL_EXT;
@@ -295,6 +323,24 @@ static void build_panel_state(eb_panel_state *ps, int main_h)
             ps->about_lines[i] = G.about[i];
         ps->n_about = 4;
     }
+    {
+        static eb_fx pfx[MAX_FX];
+        int i, n = 0;
+        double now = now_s();
+        for (i = 0; i < G.n_fx; i++)
+            if (G.fx[i].panel) {
+                pfx[n].x0 = G.fx[i].r.x0; pfx[n].y0 = G.fx[i].r.y0; pfx[n].x1 = G.fx[i].r.x1; pfx[n].y1 = G.fx[i].r.y1;
+                pfx[n].step = (int)((now - G.fx[i].t0) / 0.3 * 6);
+                n++;
+            }
+        ps->fx = pfx; ps->n_fx = n;
+        if (G.grow_t0 > 0) {
+            ps->growing = 1;
+            ps->grow_e = spring(now - G.grow_t0);
+            ps->grow_oy = G.grow_oy;
+        }
+        ps->egg = G.egg_t0 > 0 ? G.egg_buf : NULL;
+    }
     ps->log_text = G.log_text;
     ps->log_scroll = G.log_scroll;
     ps->hits = G.phits;
@@ -332,6 +378,74 @@ static int make_pdib(int h)
     G.pdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.pbits, NULL, 0);
     G.pdib_h = h;
     return G.pdib && G.pbits ? 0 : 1;
+}
+
+/* ---- animations: one 16 ms timer runs while anything moves ---- */
+static int anim_busy(void)
+{
+    int i;
+    if (G.n_fx || G.grow_t0 > 0 || G.egg_t0 > 0)
+        return 1;
+    for (i = 0; i <= EB_BANDS; i++)
+        if (G.sqv[i] > 0.0)
+            return 1;
+    return G.drag_band >= 0 || G.drag_vol;
+}
+
+static void anim_kick(void)
+{
+    if (!G.anim_on && G.hwnd) {
+        G.anim_on = 1;
+        G.last_anim = now_s();
+        SetTimer(G.hwnd, TIMER_ANIM, 16, NULL);
+    }
+}
+
+/* the panel frame: an under-damped spring (damping 0.5, 16 rad/s): quick, with a small bounce, settled in 0.6 s */
+static double spring(double t)
+{
+    const double z = 0.5, w = 16.0, wd = w * sqrt(1 - z * z);
+    return 1.0 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
+}
+#define GROW_SECS 0.6
+
+static void spawn_fx(const eb_hit *h, int panel)
+{
+    if (h->x1 - h->x0 > 300 || h->y1 - h->y0 > 80 || h->x1 <= h->x0)
+        return;
+    if (G.n_fx >= MAX_FX)
+        memmove(&G.fx[0], &G.fx[1], sizeof G.fx[0] * (MAX_FX - 1)), G.n_fx = MAX_FX - 1;
+    G.fx[G.n_fx].r = *h;
+    G.fx[G.n_fx].panel = panel;
+    G.fx[G.n_fx].t0 = now_s();
+    G.n_fx++;
+    anim_kick();
+}
+
+static void anim_step(void)
+{
+    double now = now_s(), dt = now - G.last_anim;
+    int i, k, held = G.drag_band >= 0 ? G.drag_band : (G.drag_vol ? EB_BANDS : -1);
+    G.last_anim = now;
+    for (i = 0; i <= EB_BANDS; i++) {           /* knobs flatten in 0.12 s while held and round out in 0.18 s */
+        if (i == held) G.sqv[i] = fmin(1.0, G.sqv[i] + dt / 0.12);
+        else G.sqv[i] = fmax(0.0, G.sqv[i] - dt / 0.18);
+    }
+    for (i = 0, k = 0; i < G.n_fx; i++)
+        if (now - G.fx[i].t0 < 0.3)
+            G.fx[k++] = G.fx[i];
+    G.n_fx = k;
+    if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
+        G.grow_t0 = 0;
+    if (G.egg_t0 > 0) {
+        if (now - G.egg_t0 >= EB_EGG_SECS) G.egg_t0 = 0;
+        else eb_bear_frame(G.egg_buf, 64, now - G.egg_t0);
+    }
+    redraw();
+    if (!anim_busy()) {
+        KillTimer(G.hwnd, TIMER_ANIM);
+        G.anim_on = 0;
+    }
 }
 
 static void render(void)
@@ -630,6 +744,14 @@ static void toggle_panel(int kind)
 {
     G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
     G.scroll = 0;
+    G.egg_t0 = 0;
+    if (G.panel) {
+        G.grow_t0 = now_s();
+        G.grow_oy = kind == EB_PANEL_EXT ? 346 : 30;
+        anim_kick();
+    } else {
+        G.grow_t0 = 0;
+    }
     if (G.panel == EB_PANEL_ABOUT) {
         G.log_scroll = 0;
         fill_about();
@@ -807,6 +929,19 @@ static void press_panel(const eb_hit *h, int px, int py)
         G.slider_x0 = h->x0 + 10;
         slider_set(h->a, (px - EB_VIEW_W - G.slider_x0) / 170.0);
         break;
+    case EB_PH_LOGO:
+        {
+            double now = now_s();
+            G.egg_clicks = (now - G.egg_last < 0.5 ? G.egg_clicks : 0) + 1;      /* seven clicks, at most half a second apart */
+            G.egg_last = now;
+            if (G.egg_clicks >= 7 && G.egg_t0 <= 0) {
+                G.egg_clicks = 0;
+                G.egg_t0 = now;
+                eb_bear_frame(G.egg_buf, 64, 0.0);
+                anim_kick();
+            }
+        }
+        return;
     case EB_PH_CUE_PLAY: eb_app_toggle_cue(&G.app); break;
     case EB_PH_CUE_ADD:
         if (h->a == 0) eb_app_reset_cue(&G.app); else eb_app_add_cue(&G.app, h->a);
@@ -932,6 +1067,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_TIMER:
         if (w == TIMER_TICK)
             on_tick();
+        else if (w == TIMER_ANIM)
+            anim_step();
         return 0;
     case WM_SIZING:
         {   /* keep the picture's proportions: the height follows the width */
@@ -980,6 +1117,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (G.dlg_user < 0 && phit_at(lx, ly) >= 0) {
                 int pi = phit_at(lx, ly);
                 SetCapture(h);
+                if (G.phits[pi].kind == EB_PH_OPT || G.phits[pi].kind == EB_PH_CUE_PLAY || G.phits[pi].kind == EB_PH_CUE_ADD)
+                    spawn_fx(&G.phits[pi], 1);
                 press_panel(&G.phits[pi], lx, ly);
                 redraw();
                 return 0;
@@ -987,6 +1126,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             i = hit_at(lx, ly);
             if (i >= 0) {
                 SetCapture(h);
+                if (G.hits[i].kind == EB_HIT_BTN || G.hits[i].kind == EB_HIT_PRESET || G.hits[i].kind == EB_HIT_PLUS || G.hits[i].kind == EB_HIT_SLEEP_PLAY ||
+                    G.hits[i].kind == EB_HIT_SLEEP_ADD || G.hits[i].kind == EB_HIT_SLEEP_RESET || G.hits[i].kind == EB_HIT_DLG_YES || G.hits[i].kind == EB_HIT_DLG_NO)
+                    spawn_fx(&G.hits[i], 0);
+                else if (G.hits[i].kind == EB_HIT_BAND || G.hits[i].kind == EB_HIT_VOL)
+                    anim_kick();
                 press_hit(&G.hits[i], lx, ly);
                 drag_to(lx, ly);
                 G.mouse_in = 0;

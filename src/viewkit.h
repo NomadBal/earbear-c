@@ -37,5 +37,6 @@ int vk_chips(const ctx *c, double x, double y, double w, const chip *items, int 
 void vk_frame(const ctx *c, double cx, double cy, int w, int h, double r, eb_rgb line, eb_rgb top, eb_rgb body, int header);
 void vk_frame_bt(const ctx *c, double cx, double cy, int w, int h, double r, double bt, eb_rgb line, eb_rgb top, eb_rgb body, int header);
 eb_rgb *vk_rainbow(void);
+void vk_ripples(const ctx *c, const eb_fx *fx, int n, int dx, int dy);
 
 #endif

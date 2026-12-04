@@ -86,6 +86,23 @@ void vk_button_hit(double x, double y, double r, int id, const char *tip)
 static eb_rgb rainbow_cols[EB_BANDS];
 eb_rgb *vk_rainbow(void) { return rainbow_cols; }
 
+/* Press ripples: ring around the control, growing 1.5 px per step and fading, as in draw_fx of earbear.py. dx, dy shift the rects. */
+void vk_ripples(const ctx *c, const eb_fx *fx, int n, int dx, int dy)
+{
+    int i;
+    uint8_t col[3];
+    if (dry(c) || !fx)
+        return;
+    col[0] = c->th->acc.r; col[1] = c->th->acc.g; col[2] = c->th->acc.b;
+    for (i = 0; i < n; i++) {
+        int w = fx[i].x1 - fx[i].x0, h = fx[i].y1 - fx[i].y0, step = fx[i].step, grow = (int)(1.5 * (step + 1));
+        double r = fmin(h / 2.0, w > h * 1.6 ? 10.0 : h / 2.0), alpha = 0.38 * pow(1.0 - step / 6.0, 1.5);
+        if (w <= 0 || h <= 0 || step < 0 || step > 5)
+            continue;
+        eb_cv_image_center_free(c->cv, eb_gfx_ripple(w, h, grow, 1.2, col, alpha, r), (fx[i].x0 + fx[i].x1) / 2.0 + dx, (fx[i].y0 + fx[i].y1) / 2.0 + dy);
+    }
+}
+
 /* size: 0 normal (28 px), 1 compact, 2 large (the preset chips: a little bigger than Python's, Andrea 2026-12-04) */
 int vk_chips(const ctx *c, double x, double y, double w, const chip *items, int n, int size)
 {
@@ -238,7 +255,7 @@ static void toast_draw(const ctx *c, double cx, double y, const char *text, int 
         eb_cv_text(c->cv, cx, y, text, EB_FONT_SMALL, th->fg, EB_ANCHOR_C);
 }
 
-static void volume_row(const ctx *c, double cx, double y, double half, double vol, int label, const eb_view_state *st, int squash)
+static void volume_row(const ctx *c, double cx, double y, double half, double vol, int label, const eb_view_state *st, double squash)
 {
     const eb_theme *th = c->th;
     double x0 = cx - half, x1 = cx + half, vx = x0 + vol * (x1 - x0), wx = x0 + WARN * (x1 - x0), t = 6, blue_to;
@@ -264,7 +281,7 @@ static void volume_row(const ctx *c, double cx, double y, double half, double vo
     eb_cv_vline(c->cv, (int)wx, (int)(y - 7), (int)(y + 7), th->dim);
     lay[0].rad = 10; lay[0].r = th->knob_ring.r; lay[0].g = th->knob_ring.g; lay[0].b = th->knob_ring.b;
     lay[1].rad = 8.4; lay[1].r = th->knob.r; lay[1].g = th->knob.g; lay[1].b = th->knob.b;
-    eb_cv_image_center_free(c->cv, squash ? eb_gfx_squash(20, lay, 2, 4.0, 1.0) : eb_gfx_squircles(20, lay, 2), vx, y);
+    eb_cv_image_center_free(c->cv, squash > 0 ? eb_gfx_squash(20, lay, 2, 4.0, squash) : eb_gfx_squircles(20, lay, 2), vx, y);
     if (label)
         eb_cv_text(c->cv, x0 - 16, y, "VOLUME", EB_FONT_HEAD, th->dim, EB_ANCHOR_E);
     snprintf(buf, sizeof buf, "%d%%", rnd(vol * 100));
@@ -284,6 +301,7 @@ void eb_view_state_default(eb_view_state *st, const eb_theme *th)
     st->timer_secs = -1;
     st->sleep_minutes = 60;
     st->squash = -1;
+    memset(st->squash_u, 0, sizeof st->squash_u);
     st->msg_col = th->red;
     {
         int i;
@@ -356,7 +374,7 @@ static int player(const ctx *c, const eb_view_state *st)
             eb_rgb lt = eb_lighter(bandc[i], 0.45);
             lay[0].rad = 11; lay[0].r = lt.r; lay[0].g = lt.g; lay[0].b = lt.b;
             lay[1].rad = 8; lay[1].r = bandc[i].r; lay[1].g = bandc[i].g; lay[1].b = bandc[i].b;
-            eb_cv_image_center_free(c->cv, st->squash == i ? eb_gfx_squash(22, lay, 2, 2.0, 1.0) : eb_gfx_discs(22, lay, 2),
+            eb_cv_image_center_free(c->cv, st->squash_u[i] > 0 ? eb_gfx_squash(22, lay, 2, 2.0, st->squash_u[i]) : eb_gfx_discs(22, lay, 2),
                                     128 + 67 * i, top + st->db[i] / MIN_DB * (bot - top));
         }
         for (i = 0; i < 7; i++) {
@@ -368,7 +386,7 @@ static int player(const ctx *c, const eb_view_state *st)
             vk_button_hit(W / 2.0 + tr[i].off, 340, tr[i].r, ids[i], tips[i] ? tips[i] : (st->playing ? "Pause" : "Play (Space)"));
         }
     }
-    volume_row(c, W / 2.0, 396, 210, st->vol, 1, st, st->squash == EB_SQUASH_VOL);
+    volume_row(c, W / 2.0, 396, 210, st->vol, 1, st, st->squash_u[EB_BANDS]);
 
     /* preset chips */
     for (i = 0; i < EB_PRESETS_N + 1; i++) {      /* 13 names then Sweep: EB_PRESET_NAMES already ends with Sweep */
@@ -511,6 +529,7 @@ int eb_view_player(eb_canvas *cv, const eb_view_state *st)
         int h = player(&c, st);
         if (st->dlg_title)
             dialog(&c, st);
+        vk_ripples(&c, st->fx, st->n_fx, 0, 0);
         ((eb_view_state *)st)->n_hits = eb_vk.n;
         eb_vk.hits = NULL;
         return h;

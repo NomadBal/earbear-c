@@ -17,6 +17,7 @@
 #define SAFE_RMS 2.5
 #define WARN 0.75
 #define MAX_EVENTS 512
+#define BIN_GAIN 2.83               /* binaural level: the Python engine uses 2.0; Andrea found it slightly too low (b6): +3 dB */
 
 static const double BAND_HZ[EB_BANDS] = {32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 static double LF[EB_BANDS];
@@ -315,7 +316,7 @@ static void binaural(eb_engine *e, const eb_binaural *b)
         return;
     fl = b->carrier - b->beat / 2;
     fr = b->carrier + b->beat / 2;
-    scale = 2.0 * eb_low_boost(b->carrier) / fmax(e->trim, 0.05);
+    scale = BIN_GAIN * eb_low_boost(b->carrier) / fmax(e->trim, 0.05);
     for (i = 0; i < H; i++) {
         double ramp = (a0 + (e->bcur - a0) * i / H) * scale, t = (double)i / e->fs;
         e->blk[0][i] += ramp * sin(e->phl + 2 * M_PI * fl * t);

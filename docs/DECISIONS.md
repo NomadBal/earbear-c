@@ -84,3 +84,13 @@ Taken by Andrea on 2026-12-04, except where marked open.
     is stored but nothing detects other programs yet. Debug log is stored, no debug lines exist yet. The gear menu of b1-b4 is gone.
 25. About (b5): the changelog is embedded in the exe (CHANGELOG.txt as resource 2) and scrolls with the wheel inside its box. Copy info puts
     version, engine, output, stack and data folder on the clipboard. Open log / Data folder / Program folder open Explorer.
+26. Animations (b6, Andrea 2026-12-04): the panel frame grows out of its button (gear, ? at y 30, tune at y 346) with an under-damped spring
+    (damping 0.5, 16 rad/s: quick, one small bounce, settled in 0.6 s); the content appears when it is done. Python used a plain 0.21 s ease-out.
+    Press ripple on buttons, chips and the sleep/cue controls (a ring growing 1.5 px per step and fading, 0.3 s, 6 steps, as in Python). Knobs of
+    the bands and the volume flatten in 0.12 s and round out in 0.18 s (8 steps). Not done: the panel sections' 0.1 s open/close animation, the
+    spring scroll of the panel wheel.
+27. Easter egg: seven clicks on the logo of the About page, at most 0.5 s apart, play the 2.6 s animation (headphones move onto the real ears,
+    the bear winks), drawn live by src/bear.c (a port of bear_frame; mean pixel difference to the Python frames 1.2 of 255 at 256 px).
+28. Binaural level (Andrea: slightly too low): gain 2.83 instead of 2.0 (+3 dB). Deliberate difference to Python; check-engine allows it.
+29. Bug fixed in b6: Export from the settings panel crashed (the Export button has no option table and eb_opt_value read a null pointer).
+    tests/test_panel.c now draws every panel state and checks every option, slider and hit it records.

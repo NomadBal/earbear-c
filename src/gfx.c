@@ -155,6 +155,22 @@ static void put_px(eb_img *im, int x, int y, double r, double g, double b, doubl
     p[3] = (uint8_t)(a * 255.0);
 }
 
+eb_img *eb_gfx_ripple(int w, int h, int grow, double bt, const uint8_t col[3], double alpha, double r)
+{
+    int W = w + 2 * grow, H = h + 2 * grow, x, y;
+    eb_img *im = img_new(W, H);
+    if (!im)
+        return NULL;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            double ring = ring_of(sdf_at(x, y, W, H, r + grow), bt);
+            uint8_t *p = im->px + ((size_t)y * W + x) * 4;
+            p[0] = col[0]; p[1] = col[1]; p[2] = col[2];
+            p[3] = (uint8_t)(ring * alpha * 255.0);                /* truncated, like astype(uint8) */
+        }
+    return im;
+}
+
 eb_img *eb_gfx_frame(int w, int h, double r, double bt, const uint8_t line[3], const uint8_t top[3], const uint8_t body[3], int header_h)
 {
     eb_img *im = img_new(w, h);

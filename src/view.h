@@ -28,6 +28,10 @@ typedef struct {
     char tipbuf[40];                /* tooltip text built on the fly (band frequency, +5m ...) */
 } eb_hit;
 
+/* A press ripple: the rect of the control, the step 0..5 of the ripple (0.3 s in 6 steps). */
+struct eb_fx { int x0, y0, x1, y1, step; };
+typedef struct eb_fx eb_fx;
+
 typedef struct {
     const eb_theme *th;
     eb_hit *hits; int n_hits, max_hits;     /* optional: filled while drawing (set n_hits to 0 first) */
@@ -45,7 +49,9 @@ typedef struct {
     const char *toast; int toast_level; /* 0 info, 1 warning, 2 error */
     const char *msg; eb_rgb msg_col;    /* feedback under the sleep timer title (may hold '\n') */
     const char *tip; int tip_x0, tip_y0, tip_w;     /* tooltip box (left edge, top, width) */
-    int squash;                         /* knob pressed: band index, EB_SQUASH_VOL, or -1 */
+    int squash;                         /* unused since b6, see squash_u */
+    double squash_u[EB_BANDS + 1];      /* how far each knob is squashed, 0..1 in steps of 1/8 (index EB_BANDS = the volume knob) */
+    const struct eb_fx *fx; int n_fx;   /* press ripples to draw on top (window coordinates) */
     const char *dlg_title, *dlg_text, *dlg_yes;     /* a question box drawn inside the window (NULL title = none); while it is open the
                                                        hit list holds only its two buttons: EB_HIT_DLG_YES and EB_HIT_DLG_NO */
 } eb_view_state;

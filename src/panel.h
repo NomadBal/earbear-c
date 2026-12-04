@@ -21,6 +21,7 @@ enum { EB_SEC_SHAPE, EB_SEC_VARIATION, EB_SEC_TONES, EB_SEC_AWARENESS, EB_SEC_SO
 enum { EB_PH_SECTION = 40,      /* a = EB_SEC_*, or 100 for the Advanced bar */
        EB_PH_OPT,               /* a = EB_OPT_*, b = option index */
        EB_PH_SLIDER,            /* a = EB_SL_*; x0..x1 of the hit is the track */
+       EB_PH_LOGO,              /* the bear of the About page (easter egg) */
        EB_PH_CLOCK,             /* the time cue clock (click to type) */
        EB_PH_CUE_PLAY, EB_PH_CUE_ADD /* a = minutes, 0 = reset */, EB_PH_QUIT, EB_PH_LOG, EB_PH_COPY };
 
@@ -50,6 +51,10 @@ typedef struct {
     const char *log_text;               /* the changelog, lines separated by \n */
     int log_scroll;                     /* first line shown in the changelog box */
     const char *version;
+    /* animation */
+    int growing; double grow_e; int grow_oy;   /* the panel is growing out of its button: only the frame is drawn */
+    const eb_fx *fx; int n_fx;          /* press ripples (panel coordinates) */
+    const unsigned char *egg;           /* 64x64 RGBA frame of the easter egg drawn over the logo, or NULL */
     /* output */
     eb_hit *hits; int n_hits, max_hits;
 } eb_panel_state;

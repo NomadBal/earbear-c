@@ -3,6 +3,14 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b6
+----------
+- Fixed: the export crashed the program when started from the settings panel.
+- The panels grow out of their button with a springy 0.6 s animation.
+- Press ripple on buttons and chips; the knobs flatten and round out smoothly.
+- Easter egg: seven quick clicks on the bear in About.
+- Binaural beats are 3 dB louder.
+
 0.1.0.0-b5
 ----------
 - The side panels: Extended options (Shape, Variation, Advanced: Tones, Awareness, Soundscapes), Settings and About, like the Python ones.

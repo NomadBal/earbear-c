@@ -30,7 +30,7 @@ exe run under Wine); [w] built, compiles, but only a Windows run can prove it (a
 - [x] Themes: dark and light palettes (light has no Python reference screenshot)
 - [x] Settings in %LOCALAPPDATA%\earbearc\settings.ini, written at most once a minute and on quit, through a temporary file swapped in
 - [w] Log file earbear.log with Open log (gear menu)
-- [ ] Side panels: Settings, About (with the AI-use note), Extended options, with the scrolling and the slide animation
-- [ ] Press feedback ripple, knob squash animation steps (knob squash is drawn fully while dragging)
-- [ ] Easter egg: 7 quick clicks on the bear
-- [ ] Preset cycling
+- [w] Side panels: Settings, About (with the AI-use note), Extended options, wheel scroll, growing spring animation (no spring scroll, no section open/close animation)
+- [x] Press feedback ripple, knob squash animation steps
+- [x] Easter egg: 7 quick clicks on the bear
+- [x] Preset cycling (rotation)

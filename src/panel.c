@@ -32,7 +32,7 @@ static const optdef HOTKEY[] = {{"Off", 0}, {"N", 1}, {"P", 2}, {"Space", 3}};
 static const optdef EXPORT_MIN[] = {{"5 min", 5}, {"10 min", 10}, {"30 min", 30}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-static const struct { const optdef *d; int n; } OPTS[] = {
+static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_FOCUS_W] = {FOCUS_W, N(FOCUS_W)}, [EB_OPT_SPREAD] = {SPREAD, N(SPREAD)}, [EB_OPT_PITCH] = {PITCH, N(PITCH)},
     [EB_OPT_CYCLE] = {ONOFF, 2}, [EB_OPT_CYCLE_EVERY] = {CYCLE_EVERY, N(CYCLE_EVERY)}, [EB_OPT_ANIM_ON] = {ONOFF, 2},
     [EB_OPT_ANIM_PAT] = {ANIM_PAT, 2}, [EB_OPT_ANIM_DEPTH] = {ANIM_DEPTH, 2}, [EB_OPT_ANIM_COUNT] = {ANIM_COUNT, 4},
@@ -41,10 +41,11 @@ static const struct { const optdef *d; int n; } OPTS[] = {
     [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 6}, [EB_OPT_THEME] = {THEME, 3}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
-    [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3},
+    [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2},
 };
 
-double eb_opt_value(int opt, int idx) { return OPTS[opt].d[idx].v; }
+/* Buttons that are actions (Export, the About tools) have no table: their value is the index. */
+double eb_opt_value(int opt, int idx) { return OPTS[opt].d && idx >= 0 && idx < OPTS[opt].n ? OPTS[opt].d[idx].v : (double)idx; }
 int eb_opt_count(int opt) { return OPTS[opt].n; }
 
 /* ---- sliders: range, log or linear ---- */
@@ -62,7 +63,10 @@ double eb_slider_value(int id, double t)
 
 double eb_slider_pos(int id, double v)
 {
-    double t = SL[id].log ? log(v / SL[id].lo) / log(SL[id].hi / SL[id].lo) : (v - SL[id].lo) / (SL[id].hi - SL[id].lo);
+    double t;
+    if (!(v > SL[id].lo))
+        return 0.0;
+    t = SL[id].log ? log(v / SL[id].lo) / log(SL[id].hi / SL[id].lo) : (v - SL[id].lo) / (SL[id].hi - SL[id].lo);
     return t < 0 ? 0 : (t > 1 ? 1 : t);
 }
 
@@ -335,8 +339,9 @@ static double a_head(const ctx *c, const eb_panel_state *st, double bx, double b
     if (!dry(c)) {
         eb_img logo;
         int x0 = (int)floor(cx + 0.5) - 32, y0 = (int)floor(y + 44 + 0.5) - 32;
-        logo.w = 64; logo.h = 64; logo.px = (uint8_t *)EB_LOGO64;
+        logo.w = 64; logo.h = 64; logo.px = st->egg ? (uint8_t *)st->egg : (uint8_t *)EB_LOGO64;
         eb_cv_image_nw(c->cv, &logo, x0, y0);
+        vk_hit(x0, y0, x0 + 64, y0 + 64, EB_PH_LOGO, 0, 0, NULL);
         eb_cv_text(c->cv, cx, y + 100, "EarBear", EB_FONT_BIG, th->fg, EB_ANCHOR_C);
         snprintf(t, sizeof t, "Version %s", st->version);
         eb_cv_text(c->cv, cx, y + 126, t, EB_FONT_ITEM, th->dim, EB_ANCHOR_C);
@@ -555,8 +560,25 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     c.cv = cv; c.meas = cv; c.th = th;
     eb_cv_fill(cv, th->bg);
     eb_vk.hits = st->hits; eb_vk.max = st->max_hits; eb_vk.n = 0;
+    if (st->growing) {                  /* the frame of the panel grows from the button (the content appears when it is done) */
+        const double pw = EB_PANEL_W, l0 = 4, t0 = st->grow_oy - 15, r0 = 34, b0 = st->grow_oy + 15, l1 = 4, t1 = EB_PANEL_MARGIN,
+                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = st->grow_e;
+        double x0 = l0 + (l1 - l0) * e, y0 = t0 + (t1 - t0) * e, x1 = r0 + (r1 - r0) * e, y1 = b0 + (b1 - b0) * e, r;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > pw) x1 = pw;
+        if (y1 > total) y1 = total;
+        if (x1 - x0 >= 4 && y1 - y0 >= 4) {
+            r = fmin(16.0, fmin((x1 - x0) / 2, (y1 - y0) / 2));
+            vk_frame(&c, (x0 + x1) / 2, (y0 + y1) / 2, (int)(x1 - x0), (int)(y1 - y0), r, eb_mix(th->acc, th->panel, 0.4), th->panel, th->panel, 0);
+        }
+        st->n_hits = 0;
+        eb_vk.hits = NULL;
+        return total;
+    }
     vk_frame_bt(&c, (4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
     layout(&c, st);
+    vk_ripples(&c, st->fx, st->n_fx, 0, 0);
     st->n_hits = eb_vk.n;
     eb_vk.hits = NULL;
     return total;
