@@ -589,7 +589,7 @@ void eb_app_engine_params(const eb_app *a, double now, eb_engine_params *p)
     p->playing = a->playing;
     p->fade_on = a->fade_on;
     p->loud = a->loud_on;
-    p->duck_media = a->duck;
+    p->duck_media = 0;                   /* set by the caller when another program is playing (not detected yet) */
     p->slew_active = now < a->slew_until;
     p->safe_active = 0;
     p->bin = a->bin; p->sw = a->sw; p->rh = a->rh;

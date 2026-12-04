@@ -305,7 +305,6 @@ static void push_audio(double now)
         return;
     memset(&p, 0, sizeof p);
     eb_app_engine_params(&G.app, now, &p);
-    p.duck_media = 0;
     eb_audio_set_params(G.audio, &p);
 }
 
