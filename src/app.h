@@ -42,7 +42,12 @@ typedef struct {
     int dirty;                      /* something visible changed */
     int cue_every_min, cue_on; double cue_acc;
     int chime_kind;
-    int cycle;                      /* preset cycling running (not implemented yet: always 0) */
+    int cycle, cycle_every;         /* preset rotation on/off and its period in seconds */
+    double cycle_next;
+    double focus_f, focus_slope;    /* focus band (EQ): centre Hz and dB per octave */
+    int tape_mode;                  /* 0 none, 1 slower, 2 faster, 3 drift */
+    double t_alt;
+    double cue_secs_left;           /* seconds until the next time cue while running */
     double te_seen; int last_sec;   /* tick bookkeeping */
 } eb_app;
 
@@ -58,6 +63,15 @@ void eb_app_init(eb_app *a, double now, uint64_t seed);
 #define EB_GLIDE_MAX_DBS 15.0  /* no band moves faster than this: 30 dB (25% -> 75% of the slider) in 2 s */
 const double *eb_app_goal(const eb_app *a);
 void eb_app_settle(eb_app *a);
+
+/* panel actions */
+void eb_app_set_focus(eb_app *a, double freq, double slope, double now);
+void eb_app_set_tape_mode(eb_app *a, int mode, double now);
+void eb_app_set_cycle(eb_app *a, int on, double now);
+void eb_app_set_cycle_every(eb_app *a, int secs, double now);
+void eb_app_toggle_cue(eb_app *a);
+void eb_app_add_cue(eb_app *a, int minutes);
+void eb_app_reset_cue(eb_app *a);
 
 /* actions (each marks the app dirty) */
 int eb_app_use_preset(eb_app *a, const char *name, double now);       /* 0 ok, 1 unknown name */

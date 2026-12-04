@@ -28,7 +28,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
 11. Window size in b1 (follows point 8): the window is static and not resizable. At a display scale above 100% the whole picture
     is scaled up (HALFTONE stretch) so the window is not tiny; at 100% (Andrea's setup) it is drawn 1:1 with no scaling.
     The code to scale on a hand resize is in main.c (WM_SIZING keeps the proportions) but the thick frame is off, so it is dormant.
-12. Stopgaps in b1 (the side panels and the compact view are not drawn yet, so these are temporary and NOT the final look):
+12. [Replaced in b5 by the real panels, see 24] Stopgaps in b1 (the side panels and the compact view are not drawn yet, so these are temporary and NOT the final look):
     the gear button opens a native popup menu with the settings (theme, always on top, tray, media keys, hotkey, keep awake, fade,
     wind-down, chime, export length, Export WAV, Open log, Open settings folder, Quit); the help button shows a message box;
     the compact view and extended options buttons show a toast saying they are not built yet. All of it goes away when the
@@ -72,3 +72,15 @@ Taken by Andrea on 2026-12-04, except where marked open.
     custom-<minutes>min.wav when the bands were edited by hand after choosing a preset (no preset highlighted). Illegal characters become _.
 23. Exe name: earbearc-<version>.exe (for example earbearc-0.1.0.0-b4.exe); the same string is in the version resource. Files in the
     builds folder carry the same name. The single-instance check and the settings folder do not depend on the file name.
+24. Side panels (b5): Extended options, Settings and About are drawn like the Python ones (440 px, cards, badges, rows, sliders, scroll with the
+    mouse wheel); layout checked against the mockups (closed panels differ by 0.4-0.6 in mean pixel value, only text differs). The window grows
+    to 1300 px logical width while a panel is open. Decision 7 holds: the button of the open panel closes it; opening one replaces another.
+    Esc closes Settings and About. Sections open/closed are saved. Not drawn: the slide-in animation, the knob squash and ripple on panel
+    controls, tooltips on panel controls (they appear only on the player). Controls added to the app for the panels: focus band (a band
+    shape named Focus), pitch drift (slower / faster / drift at 0.02 per s, sine of 1 min), preset rotation (every 1-10 min, glides),
+    time cue clock (+5m ... right click subtracts, click to type). Settings panel: theme Auto follows the Windows app mode (read-only
+    registry read); "start with Windows" writes HKCU\...\Run (the only registry write, only when turned on, removed when turned off);
+    "always on top: Compact" only matters in the compact view, which is not built (acts as Off). "Volume down for videos and music"
+    is stored but nothing detects other programs yet. Debug log is stored, no debug lines exist yet. The gear menu of b1-b4 is gone.
+25. About (b5): the changelog is embedded in the exe (CHANGELOG.txt as resource 2) and scrolls with the wheel inside its box. Copy info puts
+    version, engine, output, stack and data folder on the clipboard. Open log / Data folder / Program folder open Explorer.

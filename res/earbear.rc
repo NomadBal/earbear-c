@@ -2,6 +2,7 @@
 #include "version.inc"
 
 1 ICON "assets/earbear.ico"
+2 RCDATA "CHANGELOG.txt"
 1 24 "res/earbear.manifest"
 
 VS_VERSION_INFO VERSIONINFO

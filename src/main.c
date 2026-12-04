@@ -16,6 +16,7 @@
 #include "export.h"
 #include "hotkeys.h"
 #include "log.h"
+#include "panel.h"
 #include "paths.h"
 #include "settings.h"
 #include "tray.h"
@@ -45,9 +46,9 @@ typedef struct {
     HDC mem;
     HBITMAP dib, old_bmp;
     void *bits;
-    int cw, ch;                             /* canvas size = logical client size (width is always EB_VIEW_W) */
+    int cw, ch;                             /* canvas size = logical client size (EB_VIEW_W, plus EB_PANEL_W while a panel is open) */
     eb_win_text text;
-    double scale;                           /* window client width / EB_VIEW_W */
+    double scale;                           /* window client width / cw */
     eb_hit hits[MAX_HITS];
     int n_hits;
     int drag_band, drag_vol, mouse_x, mouse_y, mouse_in;      /* mouse in logical coordinates */
@@ -63,6 +64,17 @@ typedef struct {
     HBRUSH edit_brush;
     int resizing_self, keep_state, export_pct;
     int need_render;
+    /* side panel */
+    int panel, scroll, log_scroll, edit_kind;       /* EB_PANEL_*, scroll in px, first changelog line, 0 sleep clock / 1 cue clock */
+    unsigned open;
+    int advx, panel_h, drag_slider, slider_x0;
+    eb_hit phits[400];
+    int n_phits;
+    HBITMAP pdib;
+    void *pbits;
+    int pdib_h;
+    char *log_text;
+    char about[4][300];
     int cfg_dirty;
     double cfg_t;                           /* time of the last write to disk */
 } state;
@@ -78,6 +90,20 @@ static double now_s(void)
 
 static COLORREF cref(eb_rgb c) { return RGB(c.r, c.g, c.b); }
 static const eb_theme *theme(void) { return G.prefs.light ? &EB_THEME_LIGHT : &EB_THEME_DARK; }
+
+/* theme_mode 2 follows the Windows app mode (read only) */
+static void resolve_theme(void)
+{
+    if (G.prefs.theme_mode == 2) {
+        DWORD v = 0, n = sizeof v;
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &v, &n) == ERROR_SUCCESS)
+            G.prefs.light = v != 0;
+        else
+            G.prefs.light = 0;
+    } else {
+        G.prefs.light = G.prefs.theme_mode == 1;
+    }
+}
 
 /* ---------------------------------------------------------------- settings file */
 static void flush_settings(void)
@@ -174,6 +200,19 @@ static int hit_at(int x, int y)
     return -1;
 }
 
+static int phit_at(int x, int y)       /* x, y in window coordinates; returns an index in phits or -1 */
+{
+    int i, px, py;
+    if (!G.panel || x < EB_VIEW_W)
+        return -1;
+    px = x - EB_VIEW_W;
+    py = y + G.scroll;
+    for (i = G.n_phits - 1; i >= 0; i--)
+        if (px >= G.phits[i].x0 && px <= G.phits[i].x1 && py >= G.phits[i].y0 && py <= G.phits[i].y1)
+            return i;
+    return -1;
+}
+
 static void build_state(eb_view_state *st)
 {
     double now = now_s();
@@ -187,8 +226,9 @@ static void build_state(eb_view_state *st)
         st->name_text = G.name_utf8;
     }
     st->squash = G.drag_band >= 0 ? G.drag_band : (G.drag_vol ? EB_SQUASH_VOL : -1);
-    st->sett = 0;
-    st->about = 0;
+    st->sett = G.panel == EB_PANEL_SETT;
+    st->about = G.panel == EB_PANEL_ABOUT;
+    st->ext = G.panel == EB_PANEL_EXT;
     if (G.dlg_user >= 0) {
         st->dlg_title = "DELETE PRESET";
         st->dlg_text = G.dlg_text;
@@ -219,7 +259,7 @@ static void fit_window(void)
     if (IsIconic(G.hwnd) || IsZoomed(G.hwnd))
         return;
     r.left = 0; r.top = 0;
-    r.right = (int)(EB_VIEW_W * G.scale + 0.5);
+    r.right = (int)(G.cw * G.scale + 0.5);
     r.bottom = (int)(G.ch * G.scale + 0.5);
     AdjustWindowRectEx(&r, style, FALSE, ex);
     w = r.right - r.left;
@@ -229,28 +269,118 @@ static void fit_window(void)
     G.resizing_self = 0;
 }
 
+static void build_panel_state(eb_panel_state *ps, int main_h)
+{
+    const eb_app *a = &G.app;
+    const eb_prefs *p = &G.prefs;
+    memset(ps, 0, sizeof *ps);
+    ps->th = theme();
+    ps->kind = G.panel;
+    ps->open = G.open;
+    ps->advx = G.advx;
+    ps->main_h = main_h;
+    ps->focus_f = a->focus_f; ps->focus_slope = a->focus_slope; ps->spread = a->width;
+    ps->cycle = a->cycle; ps->cycle_every = a->cycle_every; ps->tape_mode = a->tape_mode;
+    ps->anim = a->anim; ps->bin = a->bin; ps->sw = a->sw; ps->rh = a->rh;
+    ps->cue_on = a->cue_on;
+    ps->cue_secs = a->cue_on ? (int)ceil(a->cue_every_min * 60.0 - a->cue_acc) : a->cue_every_min * 60;
+    ps->chime_kind = a->chime_kind; ps->playing = a->playing;
+    ps->theme_light = p->theme_mode; ps->autostart = p->autostart; ps->tray = p->tray; ps->topmost = p->topmost;
+    ps->fade = a->fade_on; ps->media = p->media_keys; ps->duck = a->duck; ps->awake = p->awake; ps->wind = a->wind_on;
+    ps->hotkey = p->hotkey; ps->export_min = p->export_min; ps->debug = p->debug;
+    ps->version = EB_VERSION;
+    {
+        int i;
+        for (i = 0; i < 4; i++)
+            ps->about_lines[i] = G.about[i];
+        ps->n_about = 4;
+    }
+    ps->log_text = G.log_text;
+    ps->log_scroll = G.log_scroll;
+    ps->hits = G.phits;
+    ps->max_hits = 400;
+}
+
+static void fill_about(void)
+{
+    char dev[200];
+    wchar_t dir[EB_PATH_MAX];
+    char dir8[EB_PATH_MAX * 3] = "n/a";
+    eb_audio_device_name(G.audio, dev, sizeof dev);
+    snprintf(G.about[0], sizeof G.about[0], "Engine: 10-band spectral synthesis, %d Hz", eb_audio_rate());
+    snprintf(G.about[1], sizeof G.about[1], "Output: %s @ %d Hz", dev, eb_audio_rate());
+    snprintf(G.about[2], sizeof G.about[2], "C, Win32, GDI, WASAPI");
+    if (!eb_paths_dir(dir))
+        WideCharToMultiByte(CP_UTF8, 0, dir, -1, dir8, sizeof dir8, NULL, NULL);
+    snprintf(G.about[3], sizeof G.about[3], "Data: %s", dir8);
+}
+
+static int make_pdib(int h)
+{
+    BITMAPINFO bi;
+    if (G.pdib && G.pdib_h == h)
+        return 0;
+    if (G.pdib)
+        DeleteObject(G.pdib);
+    G.pdib = NULL; G.pbits = NULL;
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = EB_PANEL_W;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    G.pdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.pbits, NULL, 0);
+    G.pdib_h = h;
+    return G.pdib && G.pbits ? 0 : 1;
+}
+
 static void render(void)
 {
     eb_view_state st;
     eb_canvas *cv;
-    int h;
+    int h, w;
     build_state(&st);
     h = eb_view_height(&G.text.ops, &st);
     if (h <= 0)
         return;
-    if (!G.dib || G.ch != h) {
+    w = EB_VIEW_W + (G.panel ? EB_PANEL_W : 0);
+    if (!G.dib || G.ch != h || G.cw != w) {
         int old = G.ch;
-        if (make_canvas(EB_VIEW_W, h))
+        if (make_canvas(w, h))
             return;
         if (old && G.hwnd)
             fit_window();
     }
-    cv = eb_cv_attach(EB_VIEW_W, h, (uint8_t *)G.bits, &G.text.ops);
+    cv = eb_cv_attach(w, h, (uint8_t *)G.bits, &G.text.ops);
     if (!cv)
         return;
     eb_view_player(cv, &st);
     G.n_hits = st.n_hits;
     eb_cv_free(cv);
+    if (G.panel) {
+        eb_panel_state ps;
+        eb_canvas *pcv;
+        int total, y, maxs;
+        build_panel_state(&ps, h);
+        total = eb_panel_height(&G.text.ops, &ps);
+        if (total > 0 && !make_pdib(total)) {
+            HGDIOBJ prev = SelectObject(G.mem, G.pdib);       /* the text backend draws into the bitmap selected in the DC */
+            pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.pbits, &G.text.ops);
+            if (pcv) {
+                eb_panel_draw(pcv, &ps);
+                eb_cv_free(pcv);
+            }
+            GdiFlush();
+            SelectObject(G.mem, prev);
+            G.n_phits = ps.n_hits;
+            G.panel_h = total;
+            maxs = total - h;
+            if (G.scroll > maxs) G.scroll = maxs;
+            if (G.scroll < 0) G.scroll = 0;
+            for (y = 0; y < h; y++)
+                memcpy((uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4, (uint8_t *)G.pbits + ((size_t)(y + G.scroll) * EB_PANEL_W) * 4, (size_t)EB_PANEL_W * 4);
+        }
+    }
     GdiFlush();
     G.need_render = 0;
 }
@@ -441,9 +571,15 @@ static void end_edit(int commit)
         int m;
         WideCharToMultiByte(CP_UTF8, 0, t, -1, u, sizeof u, NULL, NULL);
         m = eb_parse_minutes(u);
-        if (m < 1) {
+        if (m < 1 && G.edit_kind == 1) {
+            say("Time not understood. Try 30, 1:30 or 2h", 5, 1);
+        } else if (m < 1) {
             snprintf(G.msg_buf, sizeof G.msg_buf, "%s", EB_TIME_HELP);
             G.msg_until = now_s() + 8.0;
+        } else if (G.edit_kind == 1) {
+            G.app.cue_every_min = m > 720 ? 720 : m;
+            G.app.cue_acc = 0.0;
+            save_settings();
         } else {
             eb_app_set_sleep_minutes(&G.app, m, now_s());
             save_settings();
@@ -481,77 +617,210 @@ static void start_edit(const eb_hit *hh)
     SendMessageW(G.edit, WM_SETFONT, (WPARAM)G.text.font[EB_FONT_VAL], TRUE);
     SendMessageW(G.edit, EM_LIMITTEXT, 12, 0);
     G.edit_proc = (WNDPROC)SetWindowLongPtrW(G.edit, GWLP_WNDPROC, (LONG_PTR)edit_proc);
-    swprintf(init, ARRAYSIZE(init), L"%d:%02d", G.app.sleep_minutes / 60, G.app.sleep_minutes % 60);
+    {
+        int mm = G.edit_kind == 1 ? G.app.cue_every_min : G.app.sleep_minutes;
+        swprintf(init, ARRAYSIZE(init), L"%d:%02d", mm / 60, mm % 60);
+    }
     SetWindowTextW(G.edit, init);
     SendMessageW(G.edit, EM_SETSEL, 0, -1);
     SetFocus(G.edit);
 }
 
-static void settings_menu(void)
+static void toggle_panel(int kind)
 {
-    HMENU m = CreatePopupMenu(), hk = CreatePopupMenu(), aw = CreatePopupMenu(), ch = CreatePopupMenu(), ex = CreatePopupMenu();
-    POINT pt;
-    int cmd;
-    static const wchar_t *hknames[4] = {L"None", L"Ctrl+Alt+N", L"Ctrl+Alt+P", L"Ctrl+Alt+Space"};
-    static const wchar_t *awnames[3] = {L"Off", L"System", L"Screen"};
-    static const wchar_t *chnames[4] = {L"Bell", L"Glass", L"Marimba", L"Bowl"};
-    int i;
-    for (i = 0; i < 4; i++) AppendMenuW(hk, MF_STRING | (G.prefs.hotkey == i ? MF_CHECKED : 0), 100 + i, hknames[i]);
-    for (i = 0; i < 3; i++) AppendMenuW(aw, MF_STRING | (G.prefs.awake == i ? MF_CHECKED : 0), 110 + i, awnames[i]);
-    for (i = 0; i < 4; i++) AppendMenuW(ch, MF_STRING | (G.app.chime_kind == i ? MF_CHECKED : 0), 120 + i, chnames[i]);
-    AppendMenuW(ex, MF_STRING | (G.prefs.export_min == 5 ? MF_CHECKED : 0), 130, L"5 min");
-    AppendMenuW(ex, MF_STRING | (G.prefs.export_min == 10 ? MF_CHECKED : 0), 131, L"10 min");
-    AppendMenuW(ex, MF_STRING | (G.prefs.export_min == 30 ? MF_CHECKED : 0), 132, L"30 min");
-    AppendMenuW(m, MF_STRING | (G.prefs.light ? 0 : MF_CHECKED), 1, L"Dark theme");
-    AppendMenuW(m, MF_STRING | (G.prefs.light ? MF_CHECKED : 0), 2, L"Light theme");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING | (G.prefs.topmost ? MF_CHECKED : 0), 3, L"Always on top");
-    AppendMenuW(m, MF_STRING | (G.prefs.tray ? MF_CHECKED : 0), 4, L"Tray icon");
-    AppendMenuW(m, MF_STRING | (G.prefs.media_keys ? MF_CHECKED : 0), 5, L"Media keys and headphone buttons");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)hk, L"Hotkey");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)aw, L"Keep awake while playing");
-    AppendMenuW(m, MF_STRING | (G.app.fade_on ? MF_CHECKED : 0), 6, L"Fade in and out");
-    AppendMenuW(m, MF_STRING | (G.app.wind_on ? MF_CHECKED : 0), 7, L"Wind down at the end of the sleep timer");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING | (G.app.cue_on ? MF_CHECKED : 0), 8, L"Awareness chime");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)ch, L"Chime sound");
-    AppendMenuW(m, MF_STRING, 9, L"Test chime");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)ex, L"Export length");
-    AppendMenuW(m, MF_STRING, 10, L"Export WAV...");
-    AppendMenuW(m, MF_STRING, 11, L"Open log");
-    AppendMenuW(m, MF_STRING, 12, L"Open settings folder");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, 13, L"Quit");
-    GetCursorPos(&pt);
-    cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, G.hwnd, NULL);
-    DestroyMenu(m);                                  /* destroys the submenus too */
-    if (cmd == 1 || cmd == 2) { G.prefs.light = cmd == 2; apply_titlebar(); }
-    else if (cmd == 3) { G.prefs.topmost = !G.prefs.topmost; SetWindowPos(G.hwnd, G.prefs.topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-    else if (cmd == 4) { G.prefs.tray = !G.prefs.tray; sync_tray(); }
-    else if (cmd == 5) { G.prefs.media_keys = !G.prefs.media_keys; register_hotkeys(); }
-    else if (cmd >= 100 && cmd < 104) { G.prefs.hotkey = cmd - 100; register_hotkeys(); }
-    else if (cmd >= 110 && cmd < 113) { G.prefs.awake = cmd - 110; keep_awake(); }
-    else if (cmd == 6) G.app.fade_on = !G.app.fade_on;
-    else if (cmd == 7) G.app.wind_on = !G.app.wind_on;
-    else if (cmd == 8) G.app.cue_on = !G.app.cue_on;
-    else if (cmd >= 120 && cmd < 124) { G.app.chime_kind = cmd - 120; eb_audio_set_chime_kind(G.audio, G.app.chime_kind); eb_audio_request_chime(G.audio); }
-    else if (cmd == 9) eb_audio_request_chime(G.audio);
-    else if (cmd >= 130 && cmd <= 132) G.prefs.export_min = cmd == 130 ? 5 : (cmd == 131 ? 10 : 30);
-    else if (cmd == 10) do_export();
-    else if (cmd == 11 || cmd == 12) {
-        wchar_t p[EB_PATH_MAX];
-        if (cmd == 11 ? eb_paths_file(L"earbear.log", p) : eb_paths_dir(p))
-            say("Nothing to open yet", 3, 1);
-        else {
-            if (cmd == 12) eb_paths_ensure();
-            ShellExecuteW(G.hwnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
+    G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
+    G.scroll = 0;
+    if (G.panel == EB_PANEL_ABOUT) {
+        G.log_scroll = 0;
+        fill_about();
+    }
+    if (G.edit)
+        end_edit(0);
+}
+
+static void apply_topmost(void)
+{
+    SetWindowPos(G.hwnd, G.prefs.topmost == 1 ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static void set_autostart(int on)
+{
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, NULL, 0, KEY_SET_VALUE, NULL, &k, NULL) != ERROR_SUCCESS) {
+        say("Could not change the start with Windows entry", 5, 1);
+        return;
+    }
+    if (on) {
+        wchar_t exe[MAX_PATH + 2], q[MAX_PATH + 4];
+        DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) {
+            swprintf(q, ARRAYSIZE(q), L"\"%ls\"", exe);
+            RegSetValueExW(k, L"EarBear", 0, REG_SZ, (const BYTE *)q, (DWORD)((wcslen(q) + 1) * sizeof(wchar_t)));
+        }
+    } else {
+        RegDeleteValueW(k, L"EarBear");
+    }
+    RegCloseKey(k);
+}
+
+static void copy_info(void)
+{
+    char text[1500];
+    wchar_t w[1500];
+    HGLOBAL g;
+    int n;
+    snprintf(text, sizeof text, "EarBear %s\r\n%s\r\n%s\r\n%s\r\n%s", EB_VERSION, G.about[0], G.about[1], G.about[2], G.about[3]);
+    n = MultiByteToWideChar(CP_UTF8, 0, text, -1, w, ARRAYSIZE(w));
+    if (n <= 0 || !OpenClipboard(G.hwnd))
+        return;
+    EmptyClipboard();
+    g = GlobalAlloc(GMEM_MOVEABLE, (size_t)n * sizeof(wchar_t));
+    if (g) {
+        void *p = GlobalLock(g);
+        if (p) {
+            memcpy(p, w, (size_t)n * sizeof(wchar_t));
+            GlobalUnlock(g);
+            if (!SetClipboardData(CF_UNICODETEXT, g))
+                GlobalFree(g);
+        } else {
+            GlobalFree(g);
         }
     }
-    else if (cmd == 13) { quit_app(); return; }
-    if (cmd) {
+    CloseClipboard();
+    say("Copied", 3, 0);
+}
+
+static void open_path(int which)
+{
+    wchar_t p[EB_PATH_MAX];
+    if (which == 0) {
+        if (eb_paths_file(L"earbear.log", p) || GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) {
+            say("There is no log yet", 3, 1);
+            return;
+        }
+    } else if (which == 1) {
+        if (eb_paths_dir(p))
+            return;
+        eb_paths_ensure();
+    } else {
+        DWORD n = GetModuleFileNameW(NULL, p, EB_PATH_MAX);
+        wchar_t *sl;
+        if (n == 0 || n >= EB_PATH_MAX)
+            return;
+        sl = wcsrchr(p, L'\\');
+        if (sl)
+            *sl = 0;
+    }
+    ShellExecuteW(G.hwnd, L"open", p, NULL, NULL, SW_SHOWNORMAL);
+}
+
+static void anim_changed(void)
+{
+    G.app.n_dips = 0;
+    memset(G.app.mod, 0, sizeof G.app.mod);
+    G.app.dirty = 1;
+}
+
+static void panel_opt(int opt, int idx)
+{
+    double now = now_s(), v = eb_opt_value(opt, idx);
+    eb_app *a = &G.app;
+    switch (opt) {
+    case EB_OPT_FOCUS_W: eb_app_set_focus(a, a->focus_f, v, now); break;
+    case EB_OPT_SPREAD: a->width = v; break;
+    case EB_OPT_PITCH: eb_app_set_tape_mode(a, (int)v, now); break;
+    case EB_OPT_CYCLE: eb_app_set_cycle(a, (int)v, now); break;
+    case EB_OPT_CYCLE_EVERY: eb_app_set_cycle_every(a, (int)v, now); break;
+    case EB_OPT_ANIM_ON: a->anim.on = (int)v; anim_changed(); break;
+    case EB_OPT_ANIM_PAT: a->anim.wave = (int)v; anim_changed(); break;
+    case EB_OPT_ANIM_DEPTH: a->anim.depth = v; anim_changed(); break;
+    case EB_OPT_ANIM_COUNT: a->anim.count = (int)v; anim_changed(); break;
+    case EB_OPT_ANIM_SPEED: a->anim.speed = v; anim_changed(); break;
+    case EB_OPT_ANIM_DIR:
+        if (idx == 0) a->anim.down = !a->anim.down; else a->anim.up = !a->anim.up;
+        if (!a->anim.down && !a->anim.up)
+            a->anim.down = 1;
+        anim_changed();
+        break;
+    case EB_OPT_BIN_ON: a->bin.on = (int)v; break;
+    case EB_OPT_BIN_PRESET: a->bin.on = 1; a->bin.beat = v; break;
+    case EB_OPT_CUE_SOUND:
+        a->chime_kind = idx;
+        eb_audio_set_chime_kind(G.audio, idx);
+        if (a->playing) eb_audio_request_chime(G.audio); else say("Start playback to hear the chime", 4, 1);
+        break;
+    case EB_OPT_SW_ON: a->sw.on = (int)v; break;
+    case EB_OPT_RH_ON: a->rh.on = (int)v; break;
+    case EB_OPT_RH_PAT: a->rh.pattern = (int)v; break;
+    case EB_OPT_THEME: G.prefs.theme_mode = idx; resolve_theme(); apply_titlebar(); break;
+    case EB_OPT_AUTOSTART: G.prefs.autostart = (int)v; set_autostart((int)v); break;
+    case EB_OPT_TRAY: G.prefs.tray = (int)v; sync_tray(); break;
+    case EB_OPT_TOPMOST: G.prefs.topmost = (int)v; apply_topmost(); break;
+    case EB_OPT_FADE: a->fade_on = (int)v; break;
+    case EB_OPT_MEDIA: G.prefs.media_keys = (int)v; register_hotkeys(); break;
+    case EB_OPT_DUCK: a->duck = (int)v; break;
+    case EB_OPT_AWAKE: G.prefs.awake = (int)v; keep_awake(); break;
+    case EB_OPT_WIND: a->wind_on = (int)v; break;
+    case EB_OPT_HOTKEY: G.prefs.hotkey = (int)v; register_hotkeys(); break;
+    case EB_OPT_EXPORT_MIN: G.prefs.export_min = (int)v; break;
+    case EB_OPT_EXPORT_GO: do_export(); break;
+    case EB_OPT_DEBUG: G.prefs.debug = (int)v; break;
+    case EB_OPT_ABOUT_TOOL:
+        if (idx == 3) copy_info(); else open_path(idx);
+        return;
+    }
+    save_settings();
+}
+
+static void slider_set(int id, double t)
+{
+    double v = eb_slider_value(id, t), now = now_s();
+    eb_app *a = &G.app;
+    switch (id) {
+    case EB_SL_FOCUS_F: eb_app_set_focus(a, v, a->focus_slope, now); break;
+    case EB_SL_BIN_CARRIER: a->bin.carrier = v; break;
+    case EB_SL_BIN_BEAT: a->bin.beat = v; break;
+    case EB_SL_BIN_LEVEL: a->bin.level = v; break;
+    case EB_SL_SW_DEPTH: a->sw.depth = v; break;
+    case EB_SL_SW_PERIOD: a->sw.period = v; break;
+    case EB_SL_RH_RATE: a->rh.bpm = v; break;
+    case EB_SL_RH_DENS: a->rh.drops = v; break;
+    case EB_SL_RH_TONE: a->rh.tone = v; break;
+    case EB_SL_RH_DECAY: a->rh.decay = v; break;
+    case EB_SL_RH_LEVEL: a->rh.level = v; break;
+    }
+    a->dirty = 1;
+}
+
+static void press_panel(const eb_hit *h, int px, int py)
+{
+    (void)py;
+    switch (h->kind) {
+    case EB_PH_SECTION:
+        if (h->a == 100) G.advx = !G.advx; else G.open ^= 1u << h->a;
+        G.prefs.open = G.open; G.prefs.advx = G.advx;
         save_settings();
-        redraw();
+        break;
+    case EB_PH_OPT: panel_opt(h->a, h->b); break;
+    case EB_PH_SLIDER:
+        G.drag_slider = h->a;
+        G.slider_x0 = h->x0 + 10;
+        slider_set(h->a, (px - EB_VIEW_W - G.slider_x0) / 170.0);
+        break;
+    case EB_PH_CUE_PLAY: eb_app_toggle_cue(&G.app); break;
+    case EB_PH_CUE_ADD:
+        if (h->a == 0) eb_app_reset_cue(&G.app); else eb_app_add_cue(&G.app, h->a);
+        save_settings();
+        break;
+    case EB_PH_CLOCK:
+        {
+            eb_hit t = *h;
+            t.x0 += EB_VIEW_W; t.x1 += EB_VIEW_W; t.y0 -= G.scroll; t.y1 -= G.scroll;
+            G.edit_kind = 1;
+            start_edit(&t);
+        }
+        break;
+    case EB_PH_QUIT: quit_app(); return;
     }
 }
 
@@ -567,21 +836,15 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         break;
     case EB_HIT_BTN:
         switch (h->a) {
-        case EB_BTN_GEAR: settings_menu(); return;
-        case EB_BTN_HELP:
-            {
-                char t[300];
-                snprintf(t, sizeof t, "EarBear %s\n\nAmbient noise generator. Single executable; settings are kept in %%LOCALAPPDATA%%\\earbearc.\nGPL-3.0-or-later.", EB_VERSION);
-                MessageBoxA(G.hwnd, t, "About EarBear", MB_OK | MB_ICONINFORMATION);
-            }
-            return;
+        case EB_BTN_GEAR: toggle_panel(EB_PANEL_SETT); return;
+        case EB_BTN_HELP: toggle_panel(EB_PANEL_ABOUT); return;
         case EB_BTN_MINI: say("Compact view is not built yet", 4, 1); break;
         case EB_BTN_RESET: eb_app_reset(&G.app, now); break;
         case EB_BTN_DOWN: eb_app_level(&G.app, -1, 5.0, now); break;
         case EB_BTN_UP: eb_app_level(&G.app, 1, 5.0, now); break;
         case EB_BTN_PLAY: eb_app_set_play(&G.app, !G.app.playing); break;
         case EB_BTN_WAVE: eb_app_toggle_anim(&G.app); break;
-        case EB_BTN_TUNE: say("Extended options are not built yet", 4, 1); break;
+        case EB_BTN_TUNE: toggle_panel(EB_PANEL_EXT); return;
         }
         save_settings();
         break;
@@ -610,7 +873,7 @@ static void press_hit(const eb_hit *h, int lx, int ly)
     case EB_HIT_SLEEP_PLAY: eb_app_toggle_sleep(&G.app, now); save_settings(); break;
     case EB_HIT_SLEEP_ADD: eb_app_add_sleep(&G.app, h->a, now); save_settings(); break;
     case EB_HIT_SLEEP_RESET: eb_app_reset_sleep(&G.app, now); save_settings(); break;
-    case EB_HIT_CLOCK: start_edit(h); break;
+    case EB_HIT_CLOCK: G.edit_kind = 0; start_edit(h); break;
     }
     (void)lx; (void)ly;
 }
@@ -679,8 +942,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             ncw = (fr.right - fr.left);
             nch = (fr.bottom - fr.top);
             cw = (r->right - r->left) - ncw;
-            if (cw < EB_VIEW_W / 2) cw = EB_VIEW_W / 2;
-            chh = (int)((double)cw * G.ch / EB_VIEW_W + 0.5);
+            if (cw < G.cw / 2) cw = G.cw / 2;
+            chh = (int)((double)cw * G.ch / G.cw + 0.5);
             if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT) r->left = r->right - (cw + ncw);
             else r->right = r->left + cw + ncw;
             if (w == WMSZ_TOP || w == WMSZ_TOPLEFT || w == WMSZ_TOPRIGHT) r->top = r->bottom - (chh + nch);
@@ -692,7 +955,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             RECT rc;
             GetClientRect(h, &rc);
             if (rc.right > 0 && G.cw > 0)
-                G.scale = (double)rc.right / EB_VIEW_W;
+                G.scale = (double)rc.right / G.cw;
             if (G.edit)
                 end_edit(0);
             InvalidateRect(h, NULL, FALSE);
@@ -701,7 +964,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_GETMINMAXINFO:
         {
             MINMAXINFO *mm = (MINMAXINFO *)l;
-            RECT fr = {0, 0, EB_VIEW_W / 2, 200};
+            RECT fr = {0, 0, G.cw / 2, 200};
             AdjustWindowRectEx(&fr, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE));
             mm->ptMinTrackSize.x = fr.right - fr.left;
             mm->ptMinTrackSize.y = 200;
@@ -712,7 +975,15 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             int lx, ly, i;
             to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
             SetFocus(h);
-            if (G.naming) { /* a click anywhere else ends the name entry; the + chip toggles it below */ }
+            if (G.edit)
+                end_edit(0);
+            if (G.dlg_user < 0 && phit_at(lx, ly) >= 0) {
+                int pi = phit_at(lx, ly);
+                SetCapture(h);
+                press_panel(&G.phits[pi], lx, ly);
+                redraw();
+                return 0;
+            }
             i = hit_at(lx, ly);
             if (i >= 0) {
                 SetCapture(h);
@@ -739,6 +1010,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             G.mouse_in = 1;
             if (G.drag_band >= 0 || G.drag_vol)
                 drag_to(lx, ly);
+            if (G.drag_slider >= 0)
+                slider_set(G.drag_slider, (lx - EB_VIEW_W - G.slider_x0) / 170.0);
             redraw();
         }
         return 0;
@@ -748,9 +1021,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_LBUTTONUP:
         {
-            int was = G.drag_band >= 0 || G.drag_vol;
+            int was = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
             G.drag_band = -1;
             G.drag_vol = 0;
+            G.drag_slider = -1;
             if (GetCapture() == h)
                 ReleaseCapture();
             if (was) {
@@ -762,11 +1036,21 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_CAPTURECHANGED:
         G.drag_band = -1;
         G.drag_vol = 0;
+        G.drag_slider = -1;
         return 0;
     case WM_RBUTTONDOWN:
         {
             int lx, ly, i;
             to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
+            {
+                int pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
+                if (pi >= 0 && G.phits[pi].kind == EB_PH_CUE_ADD && G.phits[pi].a > 0) {
+                    eb_app_add_cue(&G.app, -G.phits[pi].a);
+                    save_settings();
+                    redraw();
+                    return 0;
+                }
+            }
             i = hit_at(lx, ly);
             if (i >= 0 && G.dlg_user < 0 && G.hits[i].kind == EB_HIT_SLEEP_ADD) {       /* right click on +5m ... subtracts */
                 eb_app_add_sleep(&G.app, -G.hits[i].a, now_s());
@@ -783,6 +1067,26 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     case WM_MOUSEWHEEL:
+        {
+            POINT pt;
+            int lx, ly, pi;
+            pt.x = GET_X_LPARAM(l); pt.y = GET_Y_LPARAM(l);
+            ScreenToClient(h, &pt);
+            to_logical(pt.x, pt.y, &lx, &ly);
+            if (G.panel && lx >= EB_VIEW_W) {
+                pi = phit_at(lx, ly);
+                if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
+                    G.log_scroll += GET_WHEEL_DELTA_WPARAM(w) > 0 ? -2 : 2;
+                    if (G.log_scroll < 0) G.log_scroll = 0;
+                } else {
+                    G.scroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
+                    if (G.scroll < 0) G.scroll = 0;
+                    if (G.scroll > G.panel_h - G.ch) G.scroll = G.panel_h - G.ch > 0 ? G.panel_h - G.ch : 0;
+                }
+                redraw();
+                return 0;
+            }
+        }
         if (!G.naming && G.dlg_user < 0) {
             eb_app_set_vol(&G.app, G.app.vol + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 0.03 : -0.03));
             save_settings();
@@ -796,7 +1100,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             GetCursorPos(&p);
             ScreenToClient(h, &p);
             to_logical(p.x, p.y, &lx, &ly);
-            if (hit_at(lx, ly) >= 0) {
+            if (hit_at(lx, ly) >= 0 || (G.dlg_user < 0 && phit_at(lx, ly) >= 0)) {
                 SetCursor(LoadCursorW(NULL, IDC_HAND));
                 return TRUE;
             }
@@ -813,6 +1117,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             if (G.naming)
                 return 0;
+            if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
+                toggle_panel(G.panel);
+                redraw();
+                return 0;
+            }
             if (ctrl && w == 'Q') { quit_app(); return 0; }
             switch (w) {
             case VK_SPACE: set_play(!G.app.playing); break;
@@ -955,9 +1264,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     QueryPerformanceFrequency(&G.freq);
     G.drag_band = -1;
     G.dlg_user = -1;
+    G.drag_slider = -1;
     eb_app_init(&G.app, now_s(), (uint64_t)GetTickCount64() * 6364136223846793005ull + (uint64_t)GetCurrentProcessId());
     eb_prefs_default(&G.prefs);
     load_settings();
+    resolve_theme();
+    G.open = G.prefs.open;
+    G.advx = G.prefs.advx;
     G.app.timer_end = -1.0;                              /* a timer never survives a restart */
     G.app.playing = 0;
 
@@ -979,6 +1292,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         return 1;
     }
     eb_audio_set_chime_kind(G.audio, G.app.chime_kind);
+    {   /* the changelog is inside the exe (resource 2) */
+        HRSRC res = FindResourceW(inst, MAKEINTRESOURCEW(2), MAKEINTRESOURCEW(10));
+        if (res) {
+            DWORD n = SizeofResource(inst, res);
+            const char *d = (const char *)LockResource(LoadResource(inst, res));
+            if (d && n > 0 && (G.log_text = (char *)malloc((size_t)n + 1)) != NULL) {
+                memcpy(G.log_text, d, n);
+                G.log_text[n] = 0;
+            }
+        }
+    }
 
     ZeroMemory(&wc, sizeof wc);
     wc.cbSize = sizeof wc;

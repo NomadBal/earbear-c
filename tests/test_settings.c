@@ -28,7 +28,7 @@ int main(void)
     eb_app_set_vol(&a, 0.42);
     eb_app_settle(&a);
     a.sleep_minutes = 95; a.cue_on = 1; a.cue_every_min = 45; a.chime_kind = 2;
-    p.light = 1; p.topmost = 1; p.hotkey = 3; p.export_min = 30; p.win_x = -20; p.win_y = 300; p.has_pos = 1;
+    p.light = 1; p.theme_mode = 1; p.topmost = 1; p.hotkey = 3; p.export_min = 30; p.win_x = -20; p.win_y = 300; p.has_pos = 1;
     eb_app_save_user(&a, "Mine", 0);
     eb_app_use_preset(&a, "Rain", 0);
     eb_app_save_user(&a, "Wet", 0);

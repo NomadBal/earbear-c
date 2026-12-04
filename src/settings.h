@@ -8,8 +8,13 @@
 #include "app.h"
 
 typedef struct {
-    int light;                      /* 0 dark, 1 light */
-    int topmost;                    /* window always on top */
+    int light;                      /* 0 dark, 1 light: the theme in use (set from theme_mode and the Windows setting) */
+    int theme_mode;                 /* 0 dark, 1 light, 2 auto (follow Windows) */
+    int autostart;                  /* start with Windows (the Run key is written by the shell, this is the last choice) */
+    int debug;                      /* extra lines in the log */
+    unsigned open;                  /* panel sections that are open (bit per EB_SEC_*) */
+    int advx;                       /* Advanced options bar open */
+    int topmost;                    /* 0 off, 1 on, 2 only in the compact view */
     int tray;                       /* tray icon */
     int media_keys;                 /* play/pause media keys and headset buttons */
     int awake;                      /* while playing: 0 allow sleep, 1 keep the system awake, 2 keep the screen on too */

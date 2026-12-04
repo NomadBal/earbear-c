@@ -100,6 +100,34 @@ int main(int argc, char **argv)
     CHECK(eb_app_save_user(&a, "12345678901234567890", 10) == 0 && strlen(a.user[9].name) == 16, "name cut at 16");
     eb_app_use_preset(&a, "Mine", 10);
     CHECK(!strcmp(a.cur, "Mine"), "user preset recalled");
+    /* panel actions: focus band, pitch drift, rotation, time cues */
+    eb_app_init(&a, 0, 9);
+    eb_app_set_focus(&a, 1000, 24, 0);
+    eb_app_settle(&a);
+    CHECK(a.db[5] == 0 && a.db[4] < -20 && a.db[4] > -30 && a.db[0] <= -59, "focus band shape: %g %g %g", a.db[0], a.db[4], a.db[5]);
+    CHECK(!strcmp(a.cur, "Focus"), "focus is the highlighted name");
+    eb_app_set_tape_mode(&a, 1, 0);
+    eb_app_set_play(&a, 1);
+    eb_app_tick(&a, 10.0, 10.0);
+    CHECK(a.tape < -0.15 && a.tape >= -0.21, "slower pitch moves down 0.02 per second: %g", a.tape);
+    eb_app_set_tape_mode(&a, 0, 10.0);
+    CHECK(a.tape == 0.0, "reset pitch");
+    eb_app_set_cycle_every(&a, 5, 0);
+    CHECK(a.cycle_every == 60, "rotation never faster than 1 min");
+    eb_app_set_cycle(&a, 1, 100.0);
+    eb_app_use_preset(&a, "Pink", 100.0);
+    a.cycle = 1; a.cycle_next = 160.0;
+    eb_app_settle(&a);
+    eb_app_tick(&a, 161.0, 0.06);
+    CHECK(!strcmp(a.cur, "White") && a.cycle, "rotation moves to the next preset and goes on: '%s'", a.cur);
+    eb_app_toggle_cue(&a);
+    CHECK(a.cue_on, "cue on");
+    eb_app_add_cue(&a, 30);
+    CHECK(a.cue_every_min == 60, "cue +30");
+    eb_app_add_cue(&a, -9999);
+    CHECK(a.cue_every_min == 1, "cue never below 1");
+    eb_app_reset_cue(&a);
+    CHECK(a.cue_every_min == 30, "cue reset");
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

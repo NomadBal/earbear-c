@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b5
+----------
+- The side panels: Extended options (Shape, Variation, Advanced: Tones, Awareness, Soundscapes), Settings and About, like the Python ones.
+- New controls behind them: focus band, pitch drift, preset rotation, time cue clock, band animation options, binaural/waves/rhythm sliders.
+- Settings: theme (dark, light, auto), start with Windows, tray, always on top, fade, media keys, keep awake, sleep fade-out, hotkey, export length.
+- The gear menu is gone; the compact view and the slide animation are still missing.
+
 0.1.0.0-b4
 ----------
 - The export suggests a file name: <preset>-<minutes>min.wav, or custom-<minutes>min.wav after hand edits.

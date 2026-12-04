@@ -5,14 +5,14 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.1.0.0-b4
+VERSION  := 0.1.0.0-b5
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build
 
 WARN     := -Wall -Wextra -Wshadow
 WINFLAGS := -O2 -s $(WARN) -municode -mwindows -static -DEB_VERSION=\"$(VERSION)\"
-SRC_CORE := src/gfx.c src/rng.c src/fft.c src/engine.c src/app.c src/theme.c src/canvas.c src/view.c src/settings.c src/wavfile.c
+SRC_CORE := src/panel.c src/gfx.c src/rng.c src/fft.c src/engine.c src/app.c src/theme.c src/canvas.c src/view.c src/settings.c src/wavfile.c
 SRC_WIN  := src/paths.c src/log.c src/win_text.c src/audio.c src/hotkeys.c src/tray.c src/export.c src/main.c
 TESTS    := $(wildcard tests/test_*.c)
 
@@ -33,7 +33,7 @@ exe: $(OUT)/earbear.res.o
 	$(CC_WIN) -std=gnu11 $(WINFLAGS) -o $(OUT)/earbearc-$(VERSION).exe $(SRC_CORE) $(SRC_WIN) $(OUT)/earbear.res.o \
 		-lole32 -luuid -lwinmm -lgdi32 -luser32 -lshell32 -ladvapi32 -ldwmapi -lcomdlg32 -lm
 
-$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico
+$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico CHANGELOG.txt
 	@mkdir -p $(OUT)
 	printf '#define EB_VERSION_STR "%s"\n#define EB_ORIG_NAME "earbearc-%s.exe"\n' '$(VERSION)' '$(VERSION)' > $(OUT)/version.inc
 	$(WINDRES) -I $(OUT) -I res -O coff -o $@ res/earbear.rc

@@ -83,6 +83,7 @@ void eb_app_init(eb_app *a, double now, uint64_t seed)
     a->te_seen = -1.0;
     a->last_sec = -1;
     a->cue_every_min = 30;
+    a->focus_f = 1000.0; a->focus_slope = 24.0; a->cycle_every = 120; a->t_alt = now;
     a->dirty = a->trim_dirty = 1;
 }
 
@@ -358,6 +359,82 @@ size_t eb_app_export_name(const eb_app *a, int minutes, char *out, size_t cap)
     return w > 0 && (size_t)w < cap ? (size_t)w : 0;
 }
 
+void eb_app_set_focus(eb_app *a, double freq, double slope, double now)
+{
+    static const double F[EB_BANDS] = {32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    double d[EB_BANDS];
+    int i;
+    a->focus_f = clampd(freq, 40.0, 12000.0);
+    a->focus_slope = clampd(slope, 12.0, 36.0);
+    for (i = 0; i < EB_BANDS; i++)
+        d[i] = fmax(MINDB, -a->focus_slope * fabs(log2(F[i] / a->focus_f)));
+    apply(a, "Focus", d, 0, now);
+}
+
+void eb_app_set_tape_mode(eb_app *a, int mode, double now)
+{
+    a->tape_mode = mode;
+    if (mode == 0)
+        a->tape = 0.0;
+    a->t_alt = now;
+    a->dirty = 1;
+}
+
+void eb_app_set_cycle(eb_app *a, int on, double now)
+{
+    a->cycle = on != 0;
+    a->cycle_next = now + a->cycle_every;
+    a->dirty = 1;
+}
+
+void eb_app_set_cycle_every(eb_app *a, int secs, double now)
+{
+    a->cycle_every = secs < 60 ? 60 : (secs > 600 ? 600 : secs);
+    a->cycle_next = now + a->cycle_every;
+    a->dirty = 1;
+}
+
+void eb_app_toggle_cue(eb_app *a)
+{
+    a->cue_on = !a->cue_on;
+    a->cue_acc = 0.0;
+    a->dirty = 1;
+}
+
+void eb_app_add_cue(eb_app *a, int minutes)
+{
+    int m = a->cue_every_min + minutes;
+    a->cue_every_min = m < 1 ? 1 : (m > 720 ? 720 : m);
+    a->cue_acc = 0.0;
+    a->dirty = 1;
+}
+
+void eb_app_reset_cue(eb_app *a)
+{
+    a->cue_every_min = 30;
+    a->cue_acc = 0.0;
+    a->dirty = 1;
+}
+
+/* next preset of the rotation: built-in presets, scenes, then the user's, one after the other, glided in */
+static void next_cycle(eb_app *a, double now)
+{
+    int n = N_BUILTIN + a->n_user, i, cur = -1;
+    for (i = 0; i < n; i++) {
+        const char *nm = i < N_BUILTIN ? BUILTIN[i].name : a->user[i - N_BUILTIN].name;
+        if (!strcmp(nm, a->cur)) { cur = i; break; }
+    }
+    i = (cur + 1) % n;
+    {
+        const char *nm = i < N_BUILTIN ? BUILTIN[i].name : a->user[i - N_BUILTIN].name;
+        char keep[EB_MAX_NAME + 1];
+        snprintf(keep, sizeof keep, "%s", nm);
+        eb_app_use_preset(a, keep, now);
+        a->cycle = 1;                               /* use_preset stops the rotation: it goes on */
+        a->cycle_next = now + (a->cycle_every < 20 ? 20 : a->cycle_every);
+    }
+}
+
 /* ---- parse_minutes: 1:30, 1:30:00, 90, 90m, 2h, 1h30, 1h 30m ---- */
 static int read_num(const char **p, double *out)
 {
@@ -473,6 +550,20 @@ int eb_app_tick(eb_app *a, double now, double dt)
         a->te_seen = -1.0;
         eb_app_set_play(a, 0);
         ev |= EB_EV_TIMER_ENDED;
+    }
+    if (a->tape_mode == 1)
+        a->tape = fmax(-1.0, a->tape - 0.02 * dt);
+    else if (a->tape_mode == 2)
+        a->tape = fmin(1.0, a->tape + 0.02 * dt);
+    else if (a->tape_mode == 3)
+        a->tape = 0.8 * sin(2 * M_PI * (now - a->t_alt) / 60.0);
+    if (a->cycle) {
+        if (a->playing && !a->gl_on) {
+            if (now >= a->cycle_next)
+                next_cycle(a, now);
+        } else if (!a->playing) {
+            a->cycle_next += dt;
+        }
     }
     if (a->cue_on && a->playing) {
         a->cue_acc += dt;

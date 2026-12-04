@@ -3,40 +3,34 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "view.h"
+#include "viewkit.h"
 
 static const int BAND_HZ[EB_BANDS] = {32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 #define MIN_DB (-60.0)
 #define WARN 0.75
 
-typedef struct {
-    eb_canvas *cv;                  /* NULL while only measuring */
-    eb_canvas *meas;                /* canvas used for text metrics */
-    const eb_theme *th;
-} ctx;
+static eb_rgb mixc(const ctx *c, eb_rgb a, eb_rgb b, double t) { (void)c; return eb_mix(a, b, t); }
 
-static int dry(const ctx *c) { return c->cv == NULL; }
+eb_vk_rec eb_vk;                    /* where the hits of the drawing in progress are recorded */
 
-static eb_view_state *rec_state;          /* state whose hit list is being filled (set by eb_view_player) */
-
-static eb_hit *hit(int x0, int y0, int x1, int y1, int kind, int a, int b, const char *tip)
+eb_hit *vk_hit(int x0, int y0, int x1, int y1, int kind, int a, int b, const char *tip)
 {
     eb_hit *h;
-    if (!rec_state || !rec_state->hits || rec_state->n_hits >= rec_state->max_hits)
+    if (!eb_vk.hits || eb_vk.n >= eb_vk.max)
         return NULL;
-    h = &rec_state->hits[rec_state->n_hits++];
+    h = &eb_vk.hits[eb_vk.n++];
     h->x0 = x0; h->y0 = y0; h->x1 = x1; h->y1 = y1;
     h->kind = kind; h->a = a; h->b = b;
     h->tip = tip;
     h->tipbuf[0] = 0;
     return h;
 }
-static int rnd(double v) { return (int)nearbyint(v); }
+#define hit vk_hit
 
-static eb_rgb mixc(const ctx *c, eb_rgb a, eb_rgb b, double t) { (void)c; return eb_mix(a, b, t); }
+
 
 /* ---- shapes ---- */
-static void pill_img(const ctx *c, double L, double T, eb_rgb col, int horizontal, double x, double y)
+void vk_pill(const ctx *c, double L, double T, eb_rgb col, int horizontal, double x, double y)
 {
     int l = rnd(L), t = rnd(T);
     eb_img *im, *tr;
@@ -65,7 +59,7 @@ static void pill_img(const ctx *c, double L, double T, eb_rgb col, int horizonta
     eb_cv_image_center_free(c->cv, im, x, y);
 }
 
-static void button(const ctx *c, double x, double y, const char *kind, int active, double r, int primary)
+void vk_button(const ctx *c, double x, double y, const char *kind, int active, double r, int primary)
 {
     const eb_theme *th = c->th;
     int size = rnd(2 * r), lit = active || primary;
@@ -82,25 +76,18 @@ static void button(const ctx *c, double x, double y, const char *kind, int activ
         eb_cv_image_center_free(c->cv, eb_gfx_icon(kind, (int)(size * 0.62), icol.r, icol.g, icol.b), x, y);
 }
 
-static void button_hit(double x, double y, double r, int id, const char *tip)
+void vk_button_hit(double x, double y, double r, int id, const char *tip)
 {
     hit((int)(x - r), (int)(y - r), (int)(x + r), (int)(y + r), EB_HIT_BTN, id, 0, tip);
 }
 
 /* ---- chips ---- */
-typedef struct {
-    const char *text;
-    int state;                      /* 0 normal, 1 selected, 2 plain label */
-    int has_color; eb_rgb color;
-    int rainbow, trash;
-    int hk, ha, hb;                 /* hit: kind + 1 (0 = none), a, b */
-    const char *tip;
-} chip;
 
 static eb_rgb rainbow_cols[EB_BANDS];
+eb_rgb *vk_rainbow(void) { return rainbow_cols; }
 
 /* size: 0 normal (28 px), 1 compact, 2 large (the preset chips: a little bigger than Python's, Andrea 2026-12-04) */
-static int chips(const ctx *c, double x, double y, double w, const chip *items, int n, int size)
+int vk_chips(const ctx *c, double x, double y, double w, const chip *items, int n, int size)
 {
     const int compact = size == 1, h = size == 2 ? 32 : 28, gap = compact ? 4 : 8, pad = compact ? 14 : (size == 2 ? 32 : 26);
     double cx = x, cy = y;
@@ -145,12 +132,17 @@ static int chips(const ctx *c, double x, double y, double w, const chip *items, 
     return (int)(cy + h + 8);
 }
 
-static void frame_at(const ctx *c, double cx, double cy, int w, int h, double r, eb_rgb line, eb_rgb top, eb_rgb body, int header)
+void vk_frame_bt(const ctx *c, double cx, double cy, int w, int h, double r, double bt, eb_rgb line, eb_rgb top, eb_rgb body, int header)
 {
     uint8_t l[3] = {line.r, line.g, line.b}, t[3] = {top.r, top.g, top.b}, b[3] = {body.r, body.g, body.b};
     if (dry(c))
         return;
-    eb_cv_image_center_free(c->cv, eb_gfx_frame(w, h, r, 1.0, l, t, b, header), cx, cy);
+    eb_cv_image_center_free(c->cv, eb_gfx_frame(w, h, r, bt, l, t, b, header), cx, cy);
+}
+
+void vk_frame(const ctx *c, double cx, double cy, int w, int h, double r, eb_rgb line, eb_rgb top, eb_rgb body, int header)
+{
+    vk_frame_bt(c, cx, cy, w, h, r, 1.0, line, top, body, header);
 }
 
 /* ---- sleep timer clock (wide layout) ---- */
@@ -180,13 +172,13 @@ static int clock_widget(const ctx *c, double x, double y, double w, int secs, in
         return (int)y;
     lw = lcd->w + 30;
     if (!dry(c)) {
-        frame_at(c, x + lw / 2.0, y + lh / 2.0, lw, lh, 12, th->line, th->bg, th->bg, 0);
+        vk_frame(c, x + lw / 2.0, y + lh / 2.0, lw, lh, 12, th->line, th->bg, th->bg, 0);
         eb_cv_image_center(c->cv, lcd, x + lw / 2.0, y + lh / 2.0);
-        button(c, x + lw + 26, y + lh / 2.0, running ? "stop" : "play", running, 16, 0);
+        vk_button(c, x + lw + 26, y + lh / 2.0, running ? "stop" : "play", running, 16, 0);
         hit((int)x, (int)y, (int)x + lw, (int)y + lh, EB_HIT_CLOCK, 0, 0, "Click to type a time (e.g. 1:30, 90, 2h)");
-        button_hit(x + lw + 26, y + lh / 2.0, 16, 0, NULL);
+        vk_button_hit(x + lw + 26, y + lh / 2.0, 16, 0, NULL);
         {
-            eb_hit *hh = rec_state && rec_state->n_hits > 0 ? &rec_state->hits[rec_state->n_hits - 1] : NULL;
+            eb_hit *hh = eb_vk.hits && eb_vk.n > 0 ? &eb_vk.hits[eb_vk.n - 1] : NULL;
             if (hh) {
                 hh->kind = EB_HIT_SLEEP_PLAY;
                 hh->tip = running ? "Stop the sleep timer" : "Start the sleep timer: playback stops when it ends";
@@ -228,7 +220,7 @@ static int clock_widget(const ctx *c, double x, double y, double w, int secs, in
             p = nl ? nl + 1 : NULL;
         }
     }
-    y2 = chips(c, cx, cy, cw, items, n, 0);
+    y2 = vk_chips(c, cx, cy, cw, items, n, 0);
     return y2 > (int)(y + lh + 8) ? y2 : (int)(y + lh + 8);
 }
 
@@ -240,8 +232,8 @@ static void toast_draw(const ctx *c, double cx, double y, const char *text, int 
     eb_rgb edge = level == 1 ? th->toast_warn : (level == 2 ? th->toast_err : th->toast_info);
     if (w > 560)
         w = 560;
-    pill_img(c, w, h, edge, 1, cx, y);
-    pill_img(c, w - 2 * bw, h - 2 * bw, th->panel_hi, 1, cx, y);
+    vk_pill(c, w, h, edge, 1, cx, y);
+    vk_pill(c, w - 2 * bw, h - 2 * bw, th->panel_hi, 1, cx, y);
     if (!dry(c))
         eb_cv_text(c->cv, cx, y, text, EB_FONT_SMALL, th->fg, EB_ANCHOR_C);
 }
@@ -255,12 +247,12 @@ static void volume_row(const ctx *c, double cx, double y, double half, double vo
     char buf[64];
     if (dry(c))
         return;
-    pill_img(c, x1 - x0 + t, t, th->track, 1, (x0 + x1) / 2, y);
+    vk_pill(c, x1 - x0 + t, t, th->track, 1, (x0 + x1) / 2, y);
     if (vol > WARN)
-        pill_img(c, vx - x0 + t, t, th->red, 1, (x0 + vx) / 2, y);
+        vk_pill(c, vx - x0 + t, t, th->red, 1, (x0 + vx) / 2, y);
     blue_to = vx < wx ? vx : wx;
     if (blue_to > x0)
-        pill_img(c, blue_to - x0 + t, t, th->acc, 1, (x0 + blue_to) / 2, y);
+        vk_pill(c, blue_to - x0 + t, t, th->acc, 1, (x0 + blue_to) / 2, y);
     for (k = 0; k <= 10; k++) {
         double tx = x0 + k * 0.1 * (x1 - x0);
         eb_cv_vline(c->cv, (int)tx, (int)(y + 8), (int)(y + (k % 2 == 0 ? 16 : 12)), th->tick);
@@ -325,11 +317,11 @@ static int player(const ctx *c, const eb_view_state *st)
         eb_cv_text(c->cv, 34, 30, "EARBEAR", EB_FONT_TITLE, th->fg, EB_ANCHOR_W);
         snprintf(buf, sizeof buf, "v%s", EB_VERSION);
         eb_cv_text(c->cv, 34 + eb_cv_measure(c->meas, EB_FONT_TITLE, "EARBEAR") + 10, 32, buf, EB_FONT_SMALL, th->dim, EB_ANCHOR_W);
-        button(c, W - 84, 30, "gear", st->sett, 15, 0);
-        button_hit(W - 84, 30, 15, EB_BTN_GEAR, "Program settings");
-        button(c, W - 40, 30, "help", st->about, 15, 0);
-        button_hit(W - 40, 30, 15, EB_BTN_HELP, "About EarBear");
-        frame_at(c, W / 2.0, (54 + 292) / 2.0, W - 48, 292 - 54, 16, th->line, th->panel_hi, th->panel, 0);
+        vk_button(c, W - 84, 30, "gear", st->sett, 15, 0);
+        vk_button_hit(W - 84, 30, 15, EB_BTN_GEAR, "Program settings");
+        vk_button(c, W - 40, 30, "help", st->about, 15, 0);
+        vk_button_hit(W - 40, 30, 15, EB_BTN_HELP, "About EarBear");
+        vk_frame(c, W / 2.0, (54 + 292) / 2.0, W - 48, 292 - 54, 16, th->line, th->panel_hi, th->panel, 0);
         for (k = 0; k <= 5; k++) {
             double ty = top + k * 0.2 * (bot - top);
             snprintf(buf, sizeof buf, "%d", rnd(100 - k * 0.2 * 100));
@@ -338,7 +330,7 @@ static int player(const ctx *c, const eb_view_state *st)
         }
         for (i = 0; i < EB_BANDS; i++) {
             int x = 128 + 67 * i;
-            pill_img(c, bot - top + 14, 5, th->track, 0, x, (top + bot) / 2);
+            vk_pill(c, bot - top + 14, 5, th->track, 0, x, (top + bot) / 2);
             for (k = 0; k <= 5; k++) {
                 int ty = (int)(top + k * 0.2 * (bot - top));
                 eb_cv_hline(c->cv, x - 13, x - 8, ty, th->tick);
@@ -372,8 +364,8 @@ static int player(const ctx *c, const eb_view_state *st)
             static const int ids[7] = {EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_WAVE, EB_BTN_TUNE};
             static const char *tips[7] = {"Compact view", "Reset all bands to equal", "Lower all bands", NULL, "Raise all bands",
                                           "Slowly move the bands", "Extended options"};
-            button(c, W / 2.0 + tr[i].off, 340, tr[i].prim ? (st->playing ? "pause" : "play") : tr[i].kind, act, tr[i].r, tr[i].prim);
-            button_hit(W / 2.0 + tr[i].off, 340, tr[i].r, ids[i], tips[i] ? tips[i] : (st->playing ? "Pause" : "Play (Space)"));
+            vk_button(c, W / 2.0 + tr[i].off, 340, tr[i].prim ? (st->playing ? "pause" : "play") : tr[i].kind, act, tr[i].r, tr[i].prim);
+            vk_button_hit(W / 2.0 + tr[i].off, 340, tr[i].r, ids[i], tips[i] ? tips[i] : (st->playing ? "Pause" : "Play (Space)"));
         }
     }
     volume_row(c, W / 2.0, 396, 210, st->vol, 1, st, st->squash == EB_SQUASH_VOL);
@@ -418,7 +410,7 @@ static int player(const ctx *c, const eb_view_state *st)
         ctx dc = *c;
         dc.cv = NULL;
         ytop_chips = (int)(top1 + hh + 12);
-        y = chips(&dc, ix, ytop_chips, W - 80, items, n, 2);
+        y = vk_chips(&dc, ix, ytop_chips, W - 80, items, n, 2);
     }
     {
         int y_entry = y;
@@ -434,10 +426,10 @@ static int player(const ctx *c, const eb_view_state *st)
         }
         if (!dry(c)) {
             int secs = st->timer_secs >= 0 ? st->timer_secs : st->sleep_minutes * 60;
-            frame_at(c, (bx0 + bx1) / 2, (top1 + y) / 2, (int)(bx1 - bx0), (int)(y - top1), 18, th->line, th->panel_hi, card, hh);
-            frame_at(c, (bx0 + bx1) / 2, (top2 + y2) / 2, (int)(bx1 - bx0), (int)(y2 - top2), 18, th->line, th->panel_hi, card, hh);
+            vk_frame(c, (bx0 + bx1) / 2, (top1 + y) / 2, (int)(bx1 - bx0), (int)(y - top1), 18, th->line, th->panel_hi, card, hh);
+            vk_frame(c, (bx0 + bx1) / 2, (top2 + y2) / 2, (int)(bx1 - bx0), (int)(y2 - top2), 18, th->line, th->panel_hi, card, hh);
             eb_cv_text(c->cv, bx0 + 18, top1 + hh / 2.0, "PRESETS", EB_FONT_HEAD, th->txt, EB_ANCHOR_W);
-            chips(c, ix, ytop_chips, W - 80, items, n, 2);
+            vk_chips(c, ix, ytop_chips, W - 80, items, n, 2);
             if (st->naming) {
                 eb_cv_rect(c->cv, (int)ix, y_entry, (int)ix + 239, y_entry + 27, th->chip, th->acc);
                 if (!st->name_text || !st->name_text[0])
@@ -482,15 +474,14 @@ int eb_view_height(const eb_text_ops *text, const eb_view_state *st)
 static void dialog(const ctx *c, const eb_view_state *st)
 {
     const eb_theme *th = c->th;
-    const int W = c->cv->w, H = c->cv->h, bw = 440, bh = 170, hh = 40;
+    const int W = EB_VIEW_W, H = c->cv->h, bw = 440, bh = 170, hh = 40;
     int x0 = (W - bw) / 2, y0 = (H - bh) / 2;
     chip items[2];
     int w1, w2;
     double bx;
     eb_cv_shade(c->cv, th->bg, 170);
-    if (rec_state && rec_state->hits)
-        rec_state->n_hits = 0;
-    frame_at(c, W / 2.0, H / 2.0, bw, bh, 18, th->line, th->panel_hi, eb_mix(th->bg, th->panel, 0.4), hh);
+    eb_vk.n = 0;
+    vk_frame(c, W / 2.0, H / 2.0, bw, bh, 18, th->line, th->panel_hi, eb_mix(th->bg, th->panel, 0.4), hh);
     eb_cv_text(c->cv, x0 + 18, y0 + hh / 2.0, st->dlg_title, EB_FONT_HEAD, th->txt, EB_ANCHOR_W);
     eb_cv_text(c->cv, x0 + 24, y0 + hh + 30, st->dlg_text, EB_FONT_ITEM, th->fg, EB_ANCHOR_W);
     memset(items, 0, sizeof items);
@@ -503,7 +494,7 @@ static void dialog(const ctx *c, const eb_view_state *st)
     w1 = eb_cv_measure(c->meas, EB_FONT_ITEM, items[0].text) + 32;
     w2 = eb_cv_measure(c->meas, EB_FONT_ITEM, items[1].text) + 32;
     bx = x0 + bw - 24 - (w1 + 8 + w2);
-    chips(c, bx, y0 + bh - 24 - 32, w1 + w2 + 20, items, 2, 2);
+    vk_chips(c, bx, y0 + bh - 24 - 32, w1 + w2 + 20, items, 2, 2);
 }
 
 int eb_view_player(eb_canvas *cv, const eb_view_state *st)
@@ -515,14 +506,13 @@ int eb_view_player(eb_canvas *cv, const eb_view_state *st)
     c.meas = cv;
     c.th = st->th;
     eb_cv_fill(cv, st->th->bg);
-    rec_state = (eb_view_state *)st;
-    if (rec_state->hits)
-        rec_state->n_hits = 0;
+    eb_vk.hits = st->hits; eb_vk.max = st->max_hits; eb_vk.n = 0;
     {
         int h = player(&c, st);
         if (st->dlg_title)
             dialog(&c, st);
-        rec_state = NULL;
+        ((eb_view_state *)st)->n_hits = eb_vk.n;
+        eb_vk.hits = NULL;
         return h;
     }
 }
