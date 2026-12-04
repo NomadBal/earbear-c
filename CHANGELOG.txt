@@ -1,0 +1,12 @@
+EARBEAR (C) - CHANGELOG
+=======================
+
+Code changes only (no aesthetics, colours, alignment or animations).
+
+0.1.0.0-b1
+----------
+- First running build. Single static exe, settings in %LOCALAPPDATA%\earbearc only.
+- Player window drawn like the Python EarBear: ten bands, transport, volume, presets, sleep timer.
+- Noise engine ported from the Python one (checked against it: level, stereo, spectrum).
+- WASAPI output that follows the default device; WAV export; tray; Ctrl+Alt hotkeys and media keys.
+- Not built yet: side panels (settings, about, extended), compact view. The gear button opens a temporary menu.

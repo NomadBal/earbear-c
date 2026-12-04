@@ -1,0 +1,31 @@
+#include <winver.h>
+#include "version.inc"
+
+1 ICON "assets/earbear.ico"
+1 24 "res/earbear.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "EarBear - ambient noise generator"
+            VALUE "FileVersion", EB_VERSION_STR
+            VALUE "InternalName", "EarBear"
+            VALUE "OriginalFilename", "earbearc.exe"
+            VALUE "ProductName", "EarBear"
+            VALUE "ProductVersion", EB_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
