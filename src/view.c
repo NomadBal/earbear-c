@@ -99,9 +99,10 @@ typedef struct {
 
 static eb_rgb rainbow_cols[EB_BANDS];
 
-static int chips(const ctx *c, double x, double y, double w, const chip *items, int n, int compact)
+/* size: 0 normal (28 px), 1 compact, 2 large (the preset chips: a little bigger than Python's, Andrea 2026-12-04) */
+static int chips(const ctx *c, double x, double y, double w, const chip *items, int n, int size)
 {
-    const int h = 28, gap = compact ? 4 : 8, pad = compact ? 14 : 26;
+    const int compact = size == 1, h = size == 2 ? 32 : 28, gap = compact ? 4 : 8, pad = compact ? 14 : (size == 2 ? 32 : 26);
     double cx = x, cy = y;
     eb_chip_pal pal;
     uint8_t rb[EB_BANDS][3];
@@ -419,7 +420,7 @@ static int player(const ctx *c, const eb_view_state *st)
         ctx dc = *c;
         dc.cv = NULL;
         ytop_chips = (int)(top1 + hh + 12);
-        y = chips(&dc, ix, ytop_chips, W - 80, items, n, 0);
+        y = chips(&dc, ix, ytop_chips, W - 80, items, n, 2);
     }
     {
         int y_entry = y;
@@ -438,7 +439,7 @@ static int player(const ctx *c, const eb_view_state *st)
             frame_at(c, (bx0 + bx1) / 2, (top1 + y) / 2, (int)(bx1 - bx0), (int)(y - top1), 18, th->line, th->panel_hi, card, hh);
             frame_at(c, (bx0 + bx1) / 2, (top2 + y2) / 2, (int)(bx1 - bx0), (int)(y2 - top2), 18, th->line, th->panel_hi, card, hh);
             eb_cv_text(c->cv, bx0 + 18, top1 + hh / 2.0, "PRESETS", EB_FONT_HEAD, th->txt, EB_ANCHOR_W);
-            chips(c, ix, ytop_chips, W - 80, items, n, 0);
+            chips(c, ix, ytop_chips, W - 80, items, n, 2);
             if (st->naming) {
                 eb_cv_rect(c->cv, (int)ix, y_entry, (int)ix + 239, y_entry + 27, th->chip, th->acc);
                 if (!st->name_text || !st->name_text[0])

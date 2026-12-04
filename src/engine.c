@@ -28,7 +28,7 @@ struct eb_engine {
     int fs;
     eb_rng rng;
     double tail[2][H];
-    double cur[EB_BANDS], mcur, dcur, safe_g, trim;
+    double cur[EB_BANDS], mcur, dcur, safe_g, trim, tcur;
     double swd, swph, swj, bcur, phl, phr;
     double lf[NB], shape[NB], win[N], ref, norm;
     int maxn;
@@ -203,7 +203,7 @@ eb_engine *eb_engine_new(int fs, uint64_t seed)
     eb_rng_seed(&e->rng, seed);
     for (i = 0; i < EB_BANDS; i++)
         e->cur[i] = EB_DB_OFF;
-    e->dcur = 1.0; e->safe_g = 1.0; e->trim = 1.0; e->swj = 1.0; e->cue_pos = -1;
+    e->dcur = 1.0; e->safe_g = 1.0; e->trim = 1.0; e->tcur = -1.0; e->swj = 1.0; e->cue_pos = -1;
     if (setup(e, fs)) {
         eb_engine_free(e);
         return NULL;
@@ -666,21 +666,28 @@ static void safe(eb_engine *e, double h[2][H], double level)
     }
 }
 
+/* The loudness trim (what keeps the perceived level constant from preset to preset) is computed here from the bands that are actually
+ * sounding, block by block, and applied on its own, not through the slow volume smoothing. With a preset gliding in, the level then
+ * follows the spectrum all the way instead of lagging behind it (the Python engine, which sets the trim at once and lets the level catch
+ * up, can overshoot by several dB on some changes). In steady state the result is the same as before. */
 int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out)
 {
-    double target[EB_BANDS], mt, mn, dn, ramp, duck, cue[H];
+    double mt, mn, dn, ramp, duck, cue[H], tn, trim_ramp;
     int i, chime, has_cue;
-    e->trim = p->trim;
-    memcpy(target, p->target_db, sizeof target);       /* already final levels: EB_DB_OFF for a band that is off */
-    mt = p->playing ? RMS_MAX * p->vol * p->vol * p->trim * p->wind : 0.0;
+    mt = p->playing ? RMS_MAX * p->vol * p->vol * p->wind : 0.0;
     if (mt == 0 && e->mcur < 1e-5) {
         e->mcur = 0.0;
-        memcpy(e->cur, target, sizeof target);
+        memcpy(e->cur, p->target_db, sizeof e->cur);       /* already final levels: EB_DB_OFF for a band that is off */
+        e->tcur = fmin(10.0, sqrt(e->ref / fmax(power(e, e->cur, 0.0), 1e-9)));
         memset(out, 0, sizeof(float) * 2 * H);
         return 0;
     }
     for (i = 0; i < EB_BANDS; i++)
-        e->cur[i] += (target[i] - e->cur[i]) * (p->slew_active ? 0.08 : 0.35);
+        e->cur[i] += (p->target_db[i] - e->cur[i]) * (p->slew_active ? 0.08 : 0.35);
+    tn = fmin(10.0, sqrt(e->ref / fmax(power(e, e->cur, 0.0), 1e-9)));
+    if (e->tcur < 0)
+        e->tcur = tn;
+    e->trim = tn;
     mn = e->mcur + (mt - e->mcur) * level_slew(p->playing, p->fade_on, p->fade_on || p->safe_active, mt > e->mcur, p->vol);
     chime = eb_engine_chiming(e);
     dn = duck_step(e->dcur, chime, p->duck_media);
@@ -690,16 +697,18 @@ int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out)
     for (i = 0; i < H; i++) {
         ramp = e->mcur + (mn - e->mcur) * i / H;
         duck = e->dcur + (dn - e->dcur) * i / H;
-        e->blk[0][i] *= ramp * duck;
-        e->blk[1][i] *= ramp * duck;
+        trim_ramp = e->tcur + (tn - e->tcur) * i / H;
+        e->blk[0][i] *= ramp * duck * trim_ramp;
+        e->blk[1][i] *= ramp * duck * trim_ramp;
         if (has_cue) {
             e->blk[0][i] += cue[i] * ramp;
             e->blk[1][i] += cue[i] * ramp;
         }
     }
-    safe(e, e->blk, fmax(e->mcur, mn) / fmax(p->trim, 0.05));
+    safe(e, e->blk, fmax(e->mcur, mn));        /* the level the volume asks for, without the trim */
     e->mcur = mn;
     e->dcur = dn;
+    e->tcur = tn;
     for (i = 0; i < H; i++) {
         out[2 * i] = (float)tanh(e->blk[0][i]);
         out[2 * i + 1] = (float)tanh(e->blk[1][i]);

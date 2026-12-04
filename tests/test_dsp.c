@@ -21,7 +21,7 @@ static void params(eb_engine_params *p, double db, double vol, int playing)
     int i;
     memset(p, 0, sizeof *p);
     for (i = 0; i < EB_BANDS; i++) p->target_db[i] = db;
-    p->vol = vol; p->width = 1.0; p->wind = 1.0; p->trim = 1.0; p->playing = playing; p->fade_on = 1;
+    p->vol = vol; p->width = 1.0; p->wind = 1.0; p->playing = playing; p->fade_on = 1;
     p->bin.carrier = 220; p->bin.beat = 10; p->bin.level = -22;
     p->sw.depth = 0.5; p->sw.period = 10;
     p->rh.pattern = EB_RH_TRAIN; p->rh.bpm = 54; p->rh.drops = 40; p->rh.tone = 160; p->rh.decay = 70; p->rh.level = -10;
@@ -79,7 +79,6 @@ int main(void)
         for (i = 0; i < EB_HOP * 2; i++) bad |= o1[i] != 0.0f;
         CHECK(!bad, "silent block is exact zero");
         params(&p, -3, 1.0, 1);
-        p.trim = eb_engine_trim_for(e, p.target_db);
         for (b = 0; b < 200; b++) {
             snd = eb_engine_step(e, &p, o1);
             CHECK(snd == 1, "playing engine produces sound");

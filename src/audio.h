@@ -18,7 +18,6 @@ eb_audio *eb_audio_create(eb_audio_notify notify, void *ctx);
 void eb_audio_destroy(eb_audio *a);
 
 void eb_audio_set_params(eb_audio *a, const eb_engine_params *p);     /* any thread */
-double eb_audio_trim_for(eb_audio *a, const double db[EB_BANDS]);
 void eb_audio_request_chime(eb_audio *a);
 int eb_audio_set_chime_kind(eb_audio *a, int kind);
 int eb_audio_chiming(eb_audio *a);

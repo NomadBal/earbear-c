@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b2
+----------
+- Changing preset, reset, lower/raise all and random now glide the bands in 2.5 s instead of jumping (instant while stopped).
+- The loudness trim follows the sounding bands block by block: no more loud lurch when switching presets (Rain).
+- Deleting a preset asks for confirmation.
+- Preset chips slightly bigger.
+
 0.1.0.0-b1
 ----------
 - First running build. Single static exe, settings in %LOCALAPPDATA%\earbearc only.

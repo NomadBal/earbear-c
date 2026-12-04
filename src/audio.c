@@ -290,7 +290,6 @@ eb_audio *eb_audio_create(eb_audio_notify notify, void *ctx)
         for (i = 0; i < EB_BANDS; i++)
             a->params.target_db[i] = EB_DB_OFF;
         a->params.wind = 1.0;
-        a->params.trim = 1.0;
         a->params.width = 1.0;
         a->params.fade_on = 1;
     }
@@ -330,15 +329,6 @@ void eb_audio_set_params(eb_audio *a, const eb_engine_params *p)
     EnterCriticalSection(&a->cs_params);
     a->params = *p;
     LeaveCriticalSection(&a->cs_params);
-}
-
-double eb_audio_trim_for(eb_audio *a, const double db[EB_BANDS])
-{
-    double t;
-    EnterCriticalSection(&a->cs_engine);
-    t = eb_engine_trim_for(a->engine, db);
-    LeaveCriticalSection(&a->cs_engine);
-    return t;
 }
 
 void eb_audio_request_chime(eb_audio *a)

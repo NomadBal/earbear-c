@@ -28,7 +28,6 @@ typedef struct {
     double width;                   /* stereo spread 0..2.5 */
     double tape;                    /* pitch drift -1..1 */
     double wind;                    /* sleep wind-down gain 1..0 */
-    double trim;                    /* loudness trim of the current band levels, see eb_engine_trim_for */
     int playing, fade_on, duck_media;
     int slew_active;                /* a preset change is gliding in */
     int safe_active;                /* a recent start or volume jump: rises are slow */

@@ -43,3 +43,13 @@ Taken by Andrea on 2026-12-04, except where marked open.
     disconnect must not leave EarBear silent on the old device or suddenly loud on the speakers.
 16. Ducking of other media (the "duck to half while another sound plays" feature) is not built; the engine supports it
     (duck_media) but nothing sets it yet. Listed in FEATURE_PARITY as open.
+17. Preset chips (Andrea, 2026-12-04, after the first Windows test): the chips of the PRESETS card are a little bigger than in Python (32 px
+    high instead of 28, 6 px more padding). Deliberate difference; the sleep timer chips stay 28 px. The mockups are not redrawn for this.
+18. Deleting a user preset asks for confirmation (native Yes/No box, default No). Python deletes at once.
+19. Transitions (Andrea, 2026-12-04): a change of the bands as a whole (preset, reset, lower/raise all, random) glides to the new levels in
+    2.5 s (smoothstep) instead of jumping; the sliders move visibly. While stopped it arrives at once. Dragging one band by hand wins over
+    a glide. The Python engine only smoothed inside the audio engine, the sliders jumped.
+20. Loudness trim (found while doing 19): the engine now computes the trim from the bands that are sounding, block by block, and applies it
+    separately from the volume smoothing. In Python the trim jumps to the new preset's value while the level catches up slowly, which
+    can overshoot (measured in C with the same logic: up to x3.6 louder than the settled level on Heartbeat -> Ultra when combined with a
+    glide). Test: tests/test_switch.c (worst case now x1.26 of the settled level). Steady state is unchanged.

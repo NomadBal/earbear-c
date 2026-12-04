@@ -35,7 +35,8 @@ typedef struct {
     eb_dip dips[EB_MAX_DIPS]; int n_dips;
     eb_rng rng;
     char toast[96]; int toast_level; double toast_until;
-    int trim_dirty;                 /* band levels changed: recompute the loudness trim */
+    int trim_dirty;                 /* unused since b2: the engine follows the loudness itself; kept so older callers compile */
+    int gl_on; double gl_t0, gl_old[EB_BANDS], goal[EB_BANDS];   /* band glide: db moves from gl_old to goal */
     int dirty;                      /* something visible changed */
     int cue_every_min, cue_on; double cue_acc;
     int chime_kind;
@@ -46,6 +47,13 @@ typedef struct {
 enum { EB_EV_TIMER_ENDED = 1, EB_EV_CUE = 2 };
 
 void eb_app_init(eb_app *a, double now, uint64_t seed);
+
+/* Every change of the bands as a whole (preset, reset, level, random) glides there in EB_GLIDE_S seconds instead of jumping, so the
+ * sound never lurches. A hand drag of one band cancels the glide. db[] is what is shown and heard now; eb_app_goal() is where it is
+ * going (what gets saved). eb_app_settle() finishes a glide at once (tests, quit). */
+#define EB_GLIDE_S 2.5
+const double *eb_app_goal(const eb_app *a);
+void eb_app_settle(eb_app *a);
 
 /* actions (each marks the app dirty) */
 int eb_app_use_preset(eb_app *a, const char *name, double now);       /* 0 ok, 1 unknown name */
@@ -73,7 +81,7 @@ double eb_app_shown_db(const eb_app *a, int i);
 
 /* views of the state */
 void eb_app_view_state(const eb_app *a, double now, const eb_theme *th, eb_view_state *st);
-void eb_app_engine_params(const eb_app *a, double now, double trim, eb_engine_params *p);
+void eb_app_engine_params(const eb_app *a, double now, eb_engine_params *p);
 
 /* "1:30", "90m", "2h", "1h30" ... -> minutes, or -1 when not understood */
 int eb_parse_minutes(const char *text);

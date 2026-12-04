@@ -41,7 +41,7 @@ typedef struct {
     eb_prefs prefs;
     eb_audio *audio;
     LARGE_INTEGER freq;
-    double last_tick, trim;
+    double last_tick;
     HDC mem;
     HBITMAP dib, old_bmp;
     void *bits;
@@ -296,16 +296,8 @@ static void push_audio(double now)
     eb_engine_params p;
     if (!G.audio)
         return;
-    if (G.app.trim_dirty) {
-        double db[EB_BANDS];
-        int i;
-        for (i = 0; i < EB_BANDS; i++)
-            db[i] = eb_app_shown_db(&G.app, i);
-        G.trim = eb_audio_trim_for(G.audio, db);
-        G.app.trim_dirty = 0;
-    }
     memset(&p, 0, sizeof p);
-    eb_app_engine_params(&G.app, now, G.trim > 0 ? G.trim : 1.0, &p);
+    eb_app_engine_params(&G.app, now, &p);
     p.duck_media = 0;
     eb_audio_set_params(G.audio, &p);
 }
@@ -594,9 +586,15 @@ static void press_hit(const eb_hit *h, int lx, int ly)
     case EB_HIT_TRASH:
         if (h->a < G.app.n_user) {
             char n[EB_MAX_NAME + 1];
+            wchar_t wn[EB_MAX_NAME + 1], q[128];
             snprintf(n, sizeof n, "%s", G.app.user[h->a].name);
-            eb_app_delete_user(&G.app, n, now);
-            save_settings();
+            MultiByteToWideChar(CP_UTF8, 0, n, -1, wn, ARRAYSIZE(wn));
+            swprintf(q, ARRAYSIZE(q), L"Delete the preset \"%ls\"?", wn);
+            G.mouse_in = 0;
+            if (MessageBoxW(G.hwnd, q, L"EarBear", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+                eb_app_delete_user(&G.app, n, now_s());
+                save_settings();
+            }
         }
         break;
     case EB_HIT_PLUS:
@@ -937,7 +935,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     eb_app_init(&G.app, now_s(), (uint64_t)GetTickCount64() * 6364136223846793005ull + (uint64_t)GetCurrentProcessId());
     eb_prefs_default(&G.prefs);
     load_settings();
-    G.trim = 1.0;
     G.app.timer_end = -1.0;                              /* a timer never survives a restart */
     G.app.playing = 0;
 

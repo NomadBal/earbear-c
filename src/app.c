@@ -92,16 +92,33 @@ void eb_app_say(eb_app *a, const char *text, double secs, int level, double now)
     a->dirty = 1;
 }
 
+const double *eb_app_goal(const eb_app *a) { return a->gl_on ? a->goal : a->db; }
+
+void eb_app_settle(eb_app *a)
+{
+    if (a->gl_on) {
+        memcpy(a->db, a->goal, sizeof a->db);
+        a->gl_on = 0;
+        a->trim_dirty = a->dirty = 1;
+    }
+}
+
 static void apply(eb_app *a, const char *name, const double *vals, int reset, double now)
 {
     int i;
     a->cycle = 0;
     if (reset)
         neutral(a);
-    for (i = 0; i < EB_BANDS; i++)
-        a->db[i] = vals[i];
-    if (reset)
-        a->slew_until = now + 1.5;
+    for (i = 0; i < EB_BANDS; i++) {
+        a->gl_old[i] = a->db[i];            /* from where it is now, even in the middle of another glide */
+        a->goal[i] = vals[i];
+    }
+    a->gl_on = 1;
+    a->gl_t0 = now;
+    if (!a->playing) {                      /* nothing is heard while stopped: arrive at once, so playing starts from the final sound */
+        memcpy(a->db, a->goal, sizeof a->db);
+        a->gl_on = 0;
+    }
     snprintf(a->cur, sizeof a->cur, "%s", name ? name : "");
     a->trim_dirty = a->dirty = 1;
 }
@@ -160,16 +177,17 @@ void eb_app_sweep(eb_app *a, double now)
 void eb_app_level(eb_app *a, int dir, double size, double now)
 {
     double d[EB_BANDS], step = size * dir;
+    const double *g = eb_app_goal(a);
     int live[EB_BANDS], any = 0, i;
     for (i = 0; i < EB_BANDS; i++) {
-        live[i] = a->db[i] > MINDB;
+        live[i] = g[i] > MINDB;
         any |= live[i];
     }
     if (dir > 0 && !any)
         for (i = 0; i < EB_BANDS; i++)
             live[i] = 1;
     for (i = 0; i < EB_BANDS; i++)
-        d[i] = live[i] ? clampd(a->db[i] + step, MINDB, 0.0) : MINDB;
+        d[i] = live[i] ? clampd(g[i] + step, MINDB, 0.0) : MINDB;
     apply(a, NULL, d, 0, now);
 }
 
@@ -183,6 +201,7 @@ void eb_app_set_band(eb_app *a, int band, double db)
 {
     if (band < 0 || band >= EB_BANDS)
         return;
+    eb_app_settle(a);                       /* a hand drag wins over a glide: the other bands stay where the glide had them */
     a->db[band] = clampd(db, MINDB, 0.0);
     a->cur[0] = 0;
     a->cycle = 0;
@@ -278,7 +297,7 @@ int eb_app_save_user(eb_app *a, const char *name_in, double now)
         slot = a->n_user++;
     }
     snprintf(a->user[slot].name, sizeof a->user[slot].name, "%s", name);
-    memcpy(a->user[slot].db, a->db, sizeof a->db);
+    memcpy(a->user[slot].db, eb_app_goal(a), sizeof a->db);
     a->user[slot].bin = a->bin; a->user[slot].sw = a->sw; a->user[slot].rh = a->rh;
     a->user[slot].anim = a->anim; a->user[slot].width = a->width;
     snprintf(a->cur, sizeof a->cur, "%s", name);
@@ -408,6 +427,18 @@ int eb_app_tick(eb_app *a, double now, double dt)
         a->te_seen = a->timer_end;
         a->timer_len = a->timer_end >= 0 ? a->timer_end - now : 0.0;
     }
+    if (a->gl_on) {
+        double u = (now - a->gl_t0) / EB_GLIDE_S, k;
+        if (u >= 1.0) {
+            eb_app_settle(a);
+        } else {
+            k = u * u * (3 - 2 * u);
+            for (i = 0; i < EB_BANDS; i++)
+                a->db[i] = a->gl_old[i] + (a->goal[i] - a->gl_old[i]) * k;
+            a->trim_dirty = 1;              /* the master level follows the spectrum while it moves */
+            a->dirty = 1;
+        }
+    }
     if (a->timer_end >= 0 && now >= a->timer_end) {
         a->timer_end = -1.0;
         a->te_seen = -1.0;
@@ -515,7 +546,7 @@ void eb_app_view_state(const eb_app *a, double now, const eb_theme *th, eb_view_
     st->toast_level = a->toast_level;
 }
 
-void eb_app_engine_params(const eb_app *a, double now, double trim, eb_engine_params *p)
+void eb_app_engine_params(const eb_app *a, double now, eb_engine_params *p)
 {
     int i;
     for (i = 0; i < EB_BANDS; i++) {
@@ -526,7 +557,6 @@ void eb_app_engine_params(const eb_app *a, double now, double trim, eb_engine_pa
     p->width = a->width;
     p->tape = a->tape;
     p->wind = wind_gain(a, now);
-    p->trim = trim;
     p->playing = a->playing;
     p->fade_on = a->fade_on;
     p->duck_media = a->duck;

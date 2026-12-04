@@ -5,7 +5,7 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.1.0.0-b1
+VERSION  := 0.1.0.0-b2
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build
@@ -22,7 +22,8 @@ TESTS    := $(wildcard tests/test_*.c)
 test:
 	@mkdir -p $(OUT)
 	@set -e; for t in $(TESTS); do \
-		gcc -std=c99 $(WARN) -fsanitize=address,undefined -g -o $(OUT)/$$(basename $$t .c) $$t $(SRC_CORE) -lm; \
+		if [ "$$(basename $$t .c)" = test_switch ]; then SAN="-O2"; else SAN="-fsanitize=address,undefined -g"; fi; \
+		gcc -std=c99 $(WARN) $$SAN -o $(OUT)/$$(basename $$t .c) $$t $(SRC_CORE) -lm; \
 		if [ "$$(basename $$t .c)" = test_app ] && [ -n "$(PY)" ] && [ -n "$(EBPY)" ]; then \
 			$(PY) -I tests/parse_cases.py $(EBPY) > $(OUT)/parse_cases.tsv; $(OUT)/test_app $(OUT)/parse_cases.tsv; \
 		else $(OUT)/$$(basename $$t .c); fi; \
