@@ -49,6 +49,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
     is a box drawn inside the window in the style of the cards (dimmed player behind, centred in the window, Cancel / Delete; Esc cancels, Y
     confirms), not a native dialog. The trash icon stays on the chip as a hint; a left click on the chip just selects the preset. Python
     deletes with a left click on the icon, without asking.
+    TO DO next work session (Andrea, 2026-12-04): remove the trash icon from the user preset chips (width, hint and hit area go with it).
 19. Transitions (Andrea, 2026-12-04): a change of the bands as a whole (preset, reset, lower/raise all, random) glides to the new levels
     (smoothstep) instead of jumping; the sliders move visibly. Duration = max(2 s, biggest band change / 15 dB per s): never faster than
     15 dB/s per band (the speed of going from 25% to 75% of the slider, 30 dB, in 2 s), never shorter than 2 s; a full 60 dB swing takes
