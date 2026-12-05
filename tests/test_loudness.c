@@ -10,7 +10,7 @@
 #include "aweight.h"
 #define W 2048
 static float out[EB_HOP * 2];
-static const char *NAMES[] = {"Brown", "Pink", "White", "Grey", "Infra", "Ultra", "Voice mask", "Sea", "Rain", "Train", "Airplane", "Fireplace", "Heartbeat"};
+static const char *NAMES[] = {"Brown", "Pink", "White", "Grey", "Infra", "Ultra", "Voice mask", "Sea", "Rain", "Train", "Airplane", "Fireplace", "Heartbeat", "Storm"};
 
 static double flat(const float *o)
 {
@@ -53,7 +53,7 @@ int main(int argc, char **argv)
 {
     double vol = argc > 1 ? atof(argv[1]) : 0.35, f0, f1, ar0, ar1, af0, af1;
     int i;
-    for (i = 0; i < 13; i++) {
+    for (i = 0; i < 14; i++) {
         double a_off = settled(NAMES[i], vol, 0, &f0), a_on = settled(NAMES[i], vol, 1, &f1);
         printf("%-11s off: flat %6.1f A %6.1f   on: flat %6.1f A %6.1f\n", NAMES[i], f0, a_off, f1, a_on);
         CHECK(f1 - f0 < 2.2, "%s: boost %.1f dB over the flat trim", NAMES[i], f1 - f0);

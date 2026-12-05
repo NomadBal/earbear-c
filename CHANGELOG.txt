@@ -3,6 +3,10 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b7
+----------
+- New preset Storm: low, soft rain drops and a very low distant thunder now and then that swells slowly.
+
 0.1.0.0-b6
 ----------
 - Fixed: the export crashed the program when started from the settings panel.

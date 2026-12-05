@@ -24,7 +24,7 @@ static const optdef ANIM_SPEED[] = {{"\xC3\xB7" "8", 0.125}, {"\xC3\xB7" "4", 0.
 static const optdef ANIM_DIR[] = {{"Dips", 0}, {"Peaks", 1}};
 static const optdef BIN_PRESET[] = {{"Delta 2 Hz", 2}, {"Theta 6 Hz", 6}, {"Alpha 10 Hz", 10}, {"Beta 18 Hz", 18}, {"Gamma 40 Hz", 40}};
 static const optdef CHIMES[] = {{"Bell", 0}, {"Glass", 1}, {"Marimba", 2}, {"Bowl", 3}};
-static const optdef RH_PAT[] = {{"Single", 0}, {"Double", 1}, {"Train", 2}, {"Heartbeat", 3}, {"Drops", 4}, {"Crackle", 5}};
+static const optdef RH_PAT[] = {{"Single", 0}, {"Double", 1}, {"Train", 2}, {"Heartbeat", 3}, {"Drops", 4}, {"Crackle", 5}, {"Storm", 6}};
 static const optdef THEME[] = {{"Dark", 0}, {"Light", 1}, {"Auto", 2}};
 static const optdef TOPMOST[] = {{"Off", 0}, {"On", 1}, {"Compact", 2}};
 static const optdef AWAKE[] = {{"Off", 0}, {"System", 1}, {"Screen", 2}};
@@ -38,7 +38,7 @@ static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_ANIM_PAT] = {ANIM_PAT, 2}, [EB_OPT_ANIM_DEPTH] = {ANIM_DEPTH, 2}, [EB_OPT_ANIM_COUNT] = {ANIM_COUNT, 4},
     [EB_OPT_ANIM_SPEED] = {ANIM_SPEED, N(ANIM_SPEED)}, [EB_OPT_ANIM_DIR] = {ANIM_DIR, 2}, [EB_OPT_BIN_ON] = {ONOFF, 2},
     [EB_OPT_BIN_PRESET] = {BIN_PRESET, N(BIN_PRESET)}, [EB_OPT_CUE_SOUND] = {CHIMES, 4}, [EB_OPT_SW_ON] = {ONOFF, 2},
-    [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 6}, [EB_OPT_THEME] = {THEME, 3}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
+    [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 7}, [EB_OPT_THEME] = {THEME, 3}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
     [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2},
@@ -284,7 +284,7 @@ static double s_rhythm(const ctx *c, const eb_panel_state *st, double bx, double
     char t[32];
     y = row(c, st, bx, bw, y, "state", EB_OPT_RH_ON, r->on ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, NULL, EB_OPT_RH_PAT, r->pattern, 0);
-    if (r->pattern == EB_RH_DROPS || r->pattern == EB_RH_CRACKLE) {
+    if (r->pattern == EB_RH_DROPS || r->pattern == EB_RH_CRACKLE || r->pattern == EB_RH_STORM) {
         snprintf(t, sizeof t, "%.0f /s", r->drops);
         y = slider(c, bx, y, "density", EB_SL_RH_DENS, r->drops, t);
     } else {

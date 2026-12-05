@@ -8,7 +8,7 @@ exe run under Wine); [w] built, compiles, but only a Windows run can prove it (a
       engine in 9 test sounds (make check-engine)
 - [x] Stereo width control (engine and settings; no control in the UI until the extended panel is drawn)
 - [x] Presets: classic colours (Brown, Pink, White, Grey, Infra, Ultra, Voice mask)
-- [x] Presets: scenes (Sea, Rain, Train, Airplane, Fireplace, Heartbeat), Sweep, Random
+- [x] Presets: scenes (Sea, Rain, Train, Airplane, Fireplace, Heartbeat), Sweep, Random; extra in C: Storm
 - [x] User presets (at most 10, save, recall, delete, name rules)
 - [x] Binaural beats layer (engine; controls need the extended panel)
 - [x] Wave swell layer (engine; controls need the extended panel)

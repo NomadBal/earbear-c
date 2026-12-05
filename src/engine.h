@@ -14,7 +14,8 @@
 #define EB_DB_MIN (-60.0)   /* slider floor: the band is off */
 #define EB_DB_OFF (-90.0)   /* what "off" means inside the engine */
 
-enum { EB_RH_SINGLE, EB_RH_DOUBLE, EB_RH_TRAIN, EB_RH_HEARTBEAT, EB_RH_DROPS, EB_RH_CRACKLE };
+enum { EB_RH_SINGLE, EB_RH_DOUBLE, EB_RH_TRAIN, EB_RH_HEARTBEAT, EB_RH_DROPS, EB_RH_CRACKLE,
+       EB_RH_STORM };                 /* Storm: soft Drops plus, now and then, a very low thunder far away */
 enum { EB_CHIME_BELL, EB_CHIME_GLASS, EB_CHIME_MARIMBA, EB_CHIME_BOWL };
 
 typedef struct { int on; double carrier, beat, level; } eb_binaural;

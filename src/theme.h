@@ -20,7 +20,7 @@ eb_rgb eb_mix(eb_rgb a, eb_rgb b, double t);        /* t = 0 gives a, t = 1 give
 eb_rgb eb_lighter(eb_rgb c, double k);
 void eb_band_colors(eb_rgb out[EB_BANDS]);           /* one colour per band, red to violet */
 
-#define EB_PRESETS_N 14
+#define EB_PRESETS_N 15
 extern const char *const EB_PRESET_NAMES[EB_PRESETS_N];   /* Brown .. Voice mask, Sea .. Heartbeat, Fireplace, Sweep */
 eb_rgb eb_preset_color(const eb_theme *th, const char *name);
 eb_rgb eb_name_color(const char *name);                   /* stable colour of a user preset */

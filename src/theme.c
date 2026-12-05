@@ -62,11 +62,11 @@ void eb_band_colors(eb_rgb out[EB_BANDS])
 }
 
 const char *const EB_PRESET_NAMES[EB_PRESETS_N] = {"Brown", "Pink", "White", "Grey", "Infra", "Ultra", "Voice mask",
-                                                  "Sea", "Rain", "Train", "Airplane", "Fireplace", "Heartbeat", "Sweep"};
+                                                  "Sea", "Rain", "Train", "Airplane", "Fireplace", "Heartbeat", "Storm", "Sweep"};
 
 static const eb_rgb PRESET_RGB[EB_PRESETS_N] = {
     C(0x9a6232), C(0xff8fc7), C(0xeef3fa), C(0x98a2b3), C(0xd2483c), C(0xa276ff), C(0x3cc9b3),
-    C(0x1fa8cc), C(0x7aa0d0), C(0xdca546), C(0x9aa8ff), C(0xff8a2a), C(0xe0486a), C(0x9be15d)
+    C(0x1fa8cc), C(0x7aa0d0), C(0xdca546), C(0x9aa8ff), C(0xff8a2a), C(0xe0486a), C(0x5a78b4), C(0x9be15d)
 };
 
 eb_rgb eb_preset_color(const eb_theme *th, const char *name)

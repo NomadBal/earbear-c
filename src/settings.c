@@ -45,7 +45,7 @@ static void parse_layers(const char *key, const char *val, eb_binaural *bin, eb_
     } else if (!strcmp(key, "sw") && read_list(val, v, 3) == 3) {
         sw->on = v[0] != 0; sw->depth = clampd(v[1], 0, 1); sw->period = clampd(v[2], 2, 60);
     } else if (!strcmp(key, "rh") && read_list(val, v, 7) == 7) {
-        rh->on = v[0] != 0; rh->pattern = (int)clampd(v[1], 0, 5); rh->bpm = clampd(v[2], 5, 240); rh->drops = clampd(v[3], 0, 300);
+        rh->on = v[0] != 0; rh->pattern = (int)clampd(v[1], 0, 6); rh->bpm = clampd(v[2], 5, 240); rh->drops = clampd(v[3], 0, 300);
         rh->tone = clampd(v[4], 30, 8000); rh->decay = clampd(v[5], 2, 600); rh->level = clampd(v[6], -60, 0);
     } else if (!strcmp(key, "anim") && read_list(val, v, 7) == 7) {
         an->on = v[0] != 0; an->wave = v[1] != 0; an->depth = clampd(v[2], 1, 30); an->count = (int)clampd(v[3], 1, 10);

@@ -94,3 +94,9 @@ Taken by Andrea on 2026-12-04, except where marked open.
 28. Binaural level (Andrea: slightly too low): gain 2.83 instead of 2.0 (+3 dB). Deliberate difference to Python; check-engine allows it.
 29. Bug fixed in b6: Export from the settings panel crashed (the Export button has no option table and eb_opt_value read a null pointer).
     tests/test_panel.c now draws every panel state and checks every option, slider and hit it records.
+30. Storm preset (b7, Andrea 2026-12-04): low spectrum like Fireplace, a very soft rain of drops (38/s, 1.9 kHz, 14 ms, -29 dB), a slow wind swell, and
+    a distant thunder every 25-70 s (the first after 10-25 s). The thunder is a rumble of low-passed noise (75 and 140 Hz), no sharp start: it
+    swells for 2.6 s, then dies away in about 5 s, random pan within 0.3. Its peak is about 9 dB under the noise of the same low band (measured:
+    -8.8 dB), so it is felt more than heard, and it never rises with the volume setting more than the rest. It is a new rhythm pattern, Storm,
+    selectable in the extended panel too (the density slider is the drops' density); the thunder level is fixed in the code (THUNDER_DB).
+    Test: tests/test_storm.c. The Python version has no Storm.

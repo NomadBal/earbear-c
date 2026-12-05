@@ -13,8 +13,8 @@ static int checks, fails;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static const char *NAMES[] = {"Brown", "Pink", "White", "Grey", "Infra", "Ultra", "Voice mask", "Sea", "Rain", "Train", "Airplane",
-                              "Fireplace", "Heartbeat"};
-#define NN 13
+                              "Fireplace", "Heartbeat", "Storm"};
+#define NN 14
 #define SETTLE 220
 #define MOVE 220
 

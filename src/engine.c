@@ -45,6 +45,8 @@ struct eb_engine {
     double *cue_wave; int cue_n, cue_kind, cue_req, cue_pos, cue_wait;
     double re[NB], im[NB], mid[N], side[N], fftbuf[2 * N], gbuf[NB];
     double blk[2][H];
+    double *th_wave; int th_n, th_pos, th_wait;       /* distant thunder: pre-rendered rumble, position (-1 = none), blocks to the next one */
+    double th_pan;
 };
 
 static double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -131,6 +133,7 @@ static void free_waves(eb_engine *e)
     for (i = 0; i < 4; i++) { free(e->waves[i]); e->waves[i] = NULL; }
     for (i = 0; i < 2; i++) { free(e->thumps[i]); e->thumps[i] = NULL; }
     for (i = 0; i < 6; i++) { free(e->cwaves[i]); e->cwaves[i] = NULL; }
+    free(e->th_wave); e->th_wave = NULL; e->th_n = 0; e->th_pos = -1; e->th_wait = -1;
     e->waves_ready = 0;
 }
 
@@ -238,6 +241,7 @@ eb_engine *eb_engine_new(int fs, uint64_t seed)
     eb_rng_seed(&e->rng, seed);
     for (i = 0; i < EB_BANDS; i++)
         e->cur[i] = EB_DB_OFF;
+    e->th_pos = -1; e->th_wait = -1;
     e->dcur = 1.0; e->safe_g = 1.0; e->trim = 1.0; e->tcur = -1.0; e->swj = 1.0; e->cue_pos = -1;
     if (setup(e, fs)) {
         eb_engine_free(e);
@@ -490,6 +494,85 @@ static int build_waves(eb_engine *e, const eb_rhythm *r)
     return 0;
 }
 
+/* ---- distant thunder (Storm) ----
+ * A low rumble (noise through three one-pole low-passes at 75 Hz plus a weaker one at 140 Hz), no sharp start: it swells for 2.6 s, then
+ * dies away over several seconds, with a slow irregular flutter. Peak about 9 dB under the noise of its own band, A-weighting compensation of the
+ * low frequencies included, so it is felt more than heard. One every 25 to 70 s at a random pan. */
+#define THUNDER_DB (-4.0)
+static int build_thunder(eb_engine *e)
+{
+    int n = (int)(e->fs * 7.5), i, k;
+    double *w = (double *)malloc((size_t)n * sizeof(double)), p1[3] = {0, 0, 0}, p2 = 0, fl = 0, a1, a2, a3, mx = 0.0;
+    if (!w)
+        return 1;
+    a1 = 1.0 - exp(-2 * M_PI * 75.0 / e->fs);
+    a2 = 1.0 - exp(-2 * M_PI * 140.0 / e->fs);
+    a3 = 1.0 - exp(-2 * M_PI * 3.0 / e->fs);
+    for (i = 0; i < n; i++) {
+        double x = eb_rng_normal(&e->rng), y = x, t = (double)i / e->fs, env, flut;
+        for (k = 0; k < 3; k++) {
+            p1[k] += a1 * (y - p1[k]);
+            y = p1[k];
+        }
+        p2 += a2 * (eb_rng_normal(&e->rng) - p2);
+        fl += a3 * (eb_rng_normal(&e->rng) - fl);
+        if (t < 2.6) {
+            double u = t / 2.6;
+            env = pow(u * u * (3 - 2 * u), 1.5);
+        } else {
+            env = exp(-(t - 2.6) / 1.8);
+        }
+        if (t > n / (double)e->fs - 0.6)
+            env *= fmax(0.0, (n / (double)e->fs - t) / 0.6);
+        flut = 0.8 + 0.2 * tanh(fl * 25.0);
+        w[i] = env * flut * (y * 1.0 + 0.5 * p2 * 3.0);
+    }
+    for (i = 0; i < n; i++)
+        if (fabs(w[i]) > mx)
+            mx = fabs(w[i]);
+    if (mx < 1e-12)
+        mx = 1e-12;
+    for (i = 0; i < n; i++)
+        w[i] /= mx;
+    free(e->th_wave);
+    e->th_wave = w;
+    e->th_n = n;
+    return 0;
+}
+
+static void thunder(eb_engine *e, const eb_rhythm *r)
+{
+    int i;
+    double g, gl, gr;
+    if (!r->on || r->pattern != EB_RH_STORM) {
+        e->th_pos = -1;
+        e->th_wait = -1;
+        return;
+    }
+    if (!e->th_wave && build_thunder(e))
+        return;
+    if (e->th_wait < 0 && e->th_pos < 0)
+        e->th_wait = (int)(eb_rng_uniform(&e->rng, 10.0, 25.0) * e->fs / H);       /* the first one comes after 10-25 s */
+    if (e->th_pos < 0) {
+        if (--e->th_wait > 0)
+            return;
+        e->th_pos = 0;
+        e->th_pan = eb_rng_uniform(&e->rng, -0.3, 0.3);
+    }
+    g = pow(10.0, THUNDER_DB / 20) * eb_low_boost(80.0) / fmax(e->trim, 0.05);
+    gl = g * (1 - fmax(0.0, e->th_pan));
+    gr = g * (1 + fmin(0.0, e->th_pan));
+    for (i = 0; i < H && e->th_pos + i < e->th_n; i++) {
+        e->blk[0][i] += e->th_wave[e->th_pos + i] * gl;
+        e->blk[1][i] += e->th_wave[e->th_pos + i] * gr;
+    }
+    e->th_pos += H;
+    if (e->th_pos >= e->th_n) {
+        e->th_pos = -1;
+        e->th_wait = (int)(eb_rng_uniform(&e->rng, 25.0, 70.0) * e->fs / H);
+    }
+}
+
 static void radd(eb_engine *e, int i, const double *w, int n, double a, double pan)
 {
     int j, total = H + e->maxn;
@@ -522,7 +605,7 @@ static void rhythm(eb_engine *e, const eb_rhythm *r)
                     a *= 0.7;
                 }
             }
-        } else if (r->pattern == EB_RH_DROPS) {
+        } else if (r->pattern == EB_RH_DROPS || r->pattern == EB_RH_STORM) {
             int cnt = eb_rng_poisson(&e->rng, fmax(0.0, r->drops) * H / e->fs);
             while (cnt-- > 0) {
                 int pos = eb_rng_int(&e->rng, 0, H), wi = eb_rng_int(&e->rng, 0, 4);
@@ -629,6 +712,7 @@ static int hop(eb_engine *e, const double *cur, double tape, double width, const
     swell(e, sw);
     binaural(e, bin);
     rhythm(e, rh);
+    thunder(e, rh);
     return 0;
 }
 

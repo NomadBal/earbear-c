@@ -5,7 +5,7 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.1.0.0-b6
+VERSION  := 0.1.0.0-b7
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build

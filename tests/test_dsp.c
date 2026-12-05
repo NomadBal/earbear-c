@@ -140,7 +140,7 @@ int main(void)
         for (b = 0; b < 30; b++) CHECK(eb_engine_step(e, &p, o1) >= 0, "layers at 48 kHz");
         for (i = 0; i < EB_HOP * 2; i++) if (!isfinite(o1[i])) bad = 1;
         CHECK(!bad, "finite with all layers");
-        { int pat; for (pat = 0; pat <= 5; pat++) { p.rh.pattern = pat; for (b = 0; b < 20; b++) CHECK(eb_engine_step(e, &p, o1) >= 0, "pattern %d", pat); } }
+        { int pat; for (pat = 0; pat <= 6; pat++) { p.rh.pattern = pat; for (b = 0; b < 20; b++) CHECK(eb_engine_step(e, &p, o1) >= 0, "pattern %d", pat); } }
         eb_engine_free(e); eb_engine_free(e2);
     }
     printf("%d checks, %d failures\n", checks, fails);
