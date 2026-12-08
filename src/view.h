@@ -8,6 +8,8 @@
 #include "theme.h"
 
 #define EB_VIEW_W 860
+#define EB_MINI_W 360           /* the compact view (Python: canvas 360 x 92; with the frame and title bar the window is 362 x 119) */
+#define EB_MINI_H 92
 #define EB_NAME_MAX 16
 #define EB_BAND_X0 128          /* centre of the first band slider; the others follow every 67 px */
 #define EB_BAND_DX 67
@@ -37,6 +39,7 @@ typedef struct {
     eb_hit *hits; int n_hits, max_hits;     /* optional: filled while drawing (set n_hits to 0 first) */
     double vol;                         /* 0..1 */
     int playing;
+    int mini;                           /* the compact view: play, volume and the way back */
     double db[EB_BANDS];                /* -60 (off) .. 0 */
     char user[EB_MAX_USER_PRESETS][EB_NAME_MAX + 1];
     int n_user;

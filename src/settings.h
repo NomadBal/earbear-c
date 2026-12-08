@@ -12,6 +12,7 @@ typedef struct {
     int theme_mode;                 /* 0 dark, 1 light, 2 auto (follow Windows) */
     int autostart;                  /* start with Windows (the Run key is written by the shell, this is the last choice) */
     int debug;                      /* extra lines in the log */
+    int pause_dev;                  /* pause when the output device changes, instead of moving to the new one */
     unsigned open;                  /* panel sections that are open (bit per EB_SEC_*) */
     int advx;                       /* Advanced options bar open */
     int topmost;                    /* 0 off, 1 on, 2 only in the compact view */

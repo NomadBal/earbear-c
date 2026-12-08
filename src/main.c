@@ -20,6 +20,8 @@
 #include "panel.h"
 #include "paths.h"
 #include "settings.h"
+#include "smtc.h"
+#include "duck.h"
 #include "tray.h"
 #include "view.h"
 #include "win_text.h"
@@ -54,6 +56,7 @@ typedef struct {
     double scale;                           /* window client width / cw */
     eb_hit hits[MAX_HITS];
     int n_hits;
+    int mini, vol_x0, vol_x1;               /* compact view; the volume track under the mouse press (logical x) */
     int drag_band, drag_vol, mouse_x, mouse_y, mouse_in;      /* mouse in logical coordinates */
     int naming;
     int dlg_user;                           /* index of the user preset the delete question is about, -1 = no question */
@@ -67,6 +70,7 @@ typedef struct {
     HBRUSH edit_brush;
     int resizing_self, keep_state, export_pct;
     int need_render;
+    double last_media;
     /* side panel */
     int panel, scroll, log_scroll, edit_kind;       /* EB_PANEL_*, scroll in px, first changelog line, 0 sleep clock / 1 cue clock */
     unsigned open;
@@ -84,8 +88,8 @@ typedef struct {
     double sqv[EB_BANDS + 1], last_anim;      /* squash of the knobs, 0..1 */
     double grow_t0; int grow_oy;               /* panel growing out of its button (t0 = 0: not running) */
     double egg_t0, egg_last; int egg_clicks;   /* easter egg */
-    unsigned char egg_buf[64 * 64 * 4];
-    int anim_on;
+    unsigned char egg_buf[EB_LOGO_SIZE * EB_LOGO_SIZE * 4];
+    int anim_on, egg_hole;                     /* egg_hole: the last full render left the logo out, so the egg can be pasted alone */
     int cfg_dirty;
     double cfg_t;                           /* time of the last write to disk */
 } state;
@@ -233,6 +237,7 @@ static void build_state(eb_view_state *st)
     int h;
     eb_app_view_state(&G.app, now, theme(), st);
     st->hits = G.hits;
+    st->mini = G.mini;
     st->max_hits = MAX_HITS;
     st->naming = G.naming;
     if (G.naming) {
@@ -339,7 +344,11 @@ static void build_panel_state(eb_panel_state *ps, int main_h)
             ps->grow_e = spring(now - G.grow_t0);
             ps->grow_oy = G.grow_oy;
         }
-        ps->egg = G.egg_t0 > 0 ? G.egg_buf : NULL;
+        {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
+            static unsigned char blank[EB_LOGO_SIZE * EB_LOGO_SIZE * 4];
+            ps->egg = G.egg_t0 > 0 ? blank : NULL;
+            G.egg_hole = G.egg_t0 > 0;
+        }
     }
     ps->log_text = G.log_text;
     ps->log_scroll = G.log_scroll;
@@ -405,9 +414,10 @@ static void anim_kick(void)
 static double spring(double t)
 {
     const double z = 0.5, w = 16.0, wd = w * sqrt(1 - z * z);
+    t *= 1.5;                                   /* the 0.6 s curve played in 0.4 s */
     return 1.0 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
 }
-#define GROW_SECS 0.6
+#define GROW_SECS 0.4
 
 static void spawn_fx(const eb_hit *h, int panel)
 {
@@ -420,6 +430,36 @@ static void spawn_fx(const eb_hit *h, int panel)
     G.fx[G.n_fx].t0 = now_s();
     G.n_fx++;
     anim_kick();
+}
+
+/* One frame of the easter egg without redrawing the whole window: the frame is blended over the panel image (drawn without the bear). */
+static int egg_fast(void)
+{
+    int i, x, y, x0, y0, w = G.cw;
+    if (!G.egg_hole || !G.bits || !G.pbits)
+        return 0;
+    for (i = 0; i < G.n_phits; i++)
+        if (G.phits[i].kind == EB_PH_LOGO)
+            break;
+    if (i >= G.n_phits)
+        return 0;
+    x0 = G.phits[i].x0;
+    y0 = G.phits[i].y0;
+    for (y = 0; y < EB_LOGO_SIZE; y++) {
+        int py = y0 + y, wy = py - G.scroll;
+        if (py < 0 || py >= G.panel_h || wy < 0 || wy >= G.ch)
+            continue;
+        for (x = 0; x < EB_LOGO_SIZE; x++) {
+            const unsigned char *s = G.egg_buf + ((size_t)y * EB_LOGO_SIZE + x) * 4;
+            const unsigned char *bg = (const unsigned char *)G.pbits + ((size_t)py * EB_PANEL_W + x0 + x) * 4;
+            unsigned char *d = (unsigned char *)G.bits + ((size_t)wy * w + EB_VIEW_W + x0 + x) * 4;
+            int a = s[3];
+            d[0] = (unsigned char)((bg[0] * (255 - a) + s[2] * a + 127) / 255);
+            d[1] = (unsigned char)((bg[1] * (255 - a) + s[1] * a + 127) / 255);
+            d[2] = (unsigned char)((bg[2] * (255 - a) + s[0] * a + 127) / 255);
+        }
+    }
+    return 1;
 }
 
 static void anim_step(void)
@@ -439,9 +479,13 @@ static void anim_step(void)
         G.grow_t0 = 0;
     if (G.egg_t0 > 0) {
         if (now - G.egg_t0 >= EB_EGG_SECS) G.egg_t0 = 0;
-        else eb_bear_frame(G.egg_buf, 64, now - G.egg_t0);
+        else eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, now - G.egg_t0);
     }
-    redraw();
+    if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && !G.need_render && egg_fast()) {
+        InvalidateRect(G.hwnd, NULL, FALSE);
+    } else {
+        redraw();
+    }
     if (!anim_busy()) {
         KillTimer(G.hwnd, TIMER_ANIM);
         G.anim_on = 0;
@@ -457,7 +501,7 @@ static void render(void)
     h = eb_view_height(&G.text.ops, &st);
     if (h <= 0)
         return;
-    w = EB_VIEW_W + (G.panel ? EB_PANEL_W : 0);
+    w = G.mini ? EB_MINI_W : EB_VIEW_W + (G.panel ? EB_PANEL_W : 0);
     if (!G.dib || G.ch != h || G.cw != w) {
         int old = G.ch;
         if (make_canvas(w, h))
@@ -471,7 +515,7 @@ static void render(void)
     eb_view_player(cv, &st);
     G.n_hits = st.n_hits;
     eb_cv_free(cv);
-    if (G.panel) {
+    if (G.panel && !G.mini) {
         eb_panel_state ps;
         eb_canvas *pcv;
         int total, y, maxs;
@@ -549,6 +593,7 @@ static void push_audio(double now)
         return;
     memset(&p, 0, sizeof p);
     eb_app_engine_params(&G.app, now, &p);
+    p.duck_media = G.app.duck && G.app.playing && eb_duck_active();
     eb_audio_set_params(G.audio, &p);
 }
 
@@ -578,6 +623,20 @@ static void pick_start(void)
 {
     if (!G.app.playing)
         eb_app_set_play(&G.app, 1);
+}
+
+/* The media session follows the media keys option; its commands are the headphones' play, pause and stop. */
+static void sync_smtc(void)
+{
+    if (G.prefs.media_keys) {
+        if (!eb_smtc_active()) {
+            long hr = eb_smtc_start(G.hwnd);
+            if (hr)
+                eb_log("media session could not start, HRESULT 0x%08lx; the headphone buttons will not reach EarBear", (unsigned long)hr);
+        }
+    } else {
+        eb_smtc_stop();
+    }
 }
 
 static void register_hotkeys(void)
@@ -742,6 +801,8 @@ static void start_edit(const eb_hit *hh)
 
 static void toggle_panel(int kind)
 {
+    if (G.mini)
+        return;
     G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
     G.scroll = 0;
     G.egg_t0 = 0;
@@ -760,9 +821,29 @@ static void toggle_panel(int kind)
         end_edit(0);
 }
 
+/* The compact view: the window becomes 360 x 92 (client), no panel; "always on top: Compact" floats it only while it is shown. */
+static void apply_topmost(void);
+static void set_mini(int on)
+{
+    if (on == G.mini)
+        return;
+    if (G.edit)
+        end_edit(0);
+    G.mini = on;
+    if (on) {
+        G.panel = EB_PANEL_NONE;
+        G.egg_t0 = 0;
+        G.grow_t0 = 0;
+        cancel_name();
+    }
+    G.need_render = 1;
+    apply_topmost();
+    redraw();
+}
+
 static void apply_topmost(void)
 {
-    SetWindowPos(G.hwnd, G.prefs.topmost == 1 ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(G.hwnd, G.prefs.topmost == 1 || (G.prefs.topmost == 2 && G.mini) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 static void set_autostart(int on)
@@ -877,10 +958,11 @@ static void panel_opt(int opt, int idx)
     case EB_OPT_THEME: G.prefs.theme_mode = idx; resolve_theme(); apply_titlebar(); break;
     case EB_OPT_AUTOSTART: G.prefs.autostart = (int)v; set_autostart((int)v); break;
     case EB_OPT_TRAY: G.prefs.tray = (int)v; sync_tray(); break;
-    case EB_OPT_TOPMOST: G.prefs.topmost = (int)v; apply_topmost(); break;
+    case EB_OPT_TOPMOST: G.prefs.topmost = (int)v; if (v == 2) set_mini(1); apply_topmost(); break;
     case EB_OPT_FADE: a->fade_on = (int)v; break;
-    case EB_OPT_MEDIA: G.prefs.media_keys = (int)v; register_hotkeys(); break;
-    case EB_OPT_DUCK: a->duck = (int)v; break;
+    case EB_OPT_MEDIA: G.prefs.media_keys = (int)v; register_hotkeys(); sync_smtc(); break;
+    case EB_OPT_PAUSE_DEV: G.prefs.pause_dev = (int)v; eb_audio_set_pause_on_change(G.audio, (int)v); break;
+    case EB_OPT_DUCK: a->duck = (int)v; eb_duck_enable(a->duck); break;
     case EB_OPT_AWAKE: G.prefs.awake = (int)v; keep_awake(); break;
     case EB_OPT_WIND: a->wind_on = (int)v; break;
     case EB_OPT_HOTKEY: G.prefs.hotkey = (int)v; register_hotkeys(); break;
@@ -937,7 +1019,7 @@ static void press_panel(const eb_hit *h, int px, int py)
             if (G.egg_clicks >= 7 && G.egg_t0 <= 0) {
                 G.egg_clicks = 0;
                 G.egg_t0 = now;
-                eb_bear_frame(G.egg_buf, 64, 0.0);
+                eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, 0.0);
                 anim_kick();
             }
         }
@@ -968,12 +1050,14 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         break;
     case EB_HIT_VOL:
         G.drag_vol = 1;
+        G.vol_x0 = h->x0 + 12;                 /* the hit box is the track plus 12 px on each side */
+        G.vol_x1 = h->x1 - 12;
         break;
     case EB_HIT_BTN:
         switch (h->a) {
         case EB_BTN_GEAR: toggle_panel(EB_PANEL_SETT); return;
         case EB_BTN_HELP: toggle_panel(EB_PANEL_ABOUT); return;
-        case EB_BTN_MINI: say("Compact view is not built yet", 4, 1); break;
+        case EB_BTN_MINI: set_mini(!G.mini); return;
         case EB_BTN_RESET: eb_app_reset(&G.app, now); break;
         case EB_BTN_DOWN: eb_app_level(&G.app, -1, 5.0, now); break;
         case EB_BTN_UP: eb_app_level(&G.app, 1, 5.0, now); break;
@@ -1020,7 +1104,7 @@ static void drag_to(int lx, int ly)
         v = v > 0.0 ? 0.0 : (v < EB_DB_MIN ? EB_DB_MIN : v);
         eb_app_set_band(&G.app, G.drag_band, floor(v * 2 + 0.5) / 2);
     } else if (G.drag_vol) {
-        double t = (double)(lx - EB_VOL_X0) / (EB_VOL_X1 - EB_VOL_X0);
+        double t = (double)(lx - G.vol_x0) / (G.vol_x1 - G.vol_x0);
         eb_app_set_vol(&G.app, t < 0 ? 0 : (t > 1 ? 1 : t));
     }
 }
@@ -1044,6 +1128,7 @@ static void on_tick(void)
     }
     push_audio(now);
     keep_awake();
+    eb_smtc_set_playing(G.app.playing);
     if (G.app.dirty && IsWindowVisible(G.hwnd) && !IsIconic(G.hwnd)) {
         G.app.dirty = 0;
         redraw();
@@ -1101,10 +1186,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_GETMINMAXINFO:
         {
             MINMAXINFO *mm = (MINMAXINFO *)l;
-            RECT fr = {0, 0, G.cw / 2, 200};
+            RECT fr = {0, 0, G.cw / 2, G.ch / 2};
             AdjustWindowRectEx(&fr, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE));
             mm->ptMinTrackSize.x = fr.right - fr.left;
-            mm->ptMinTrackSize.y = 200;
+            mm->ptMinTrackSize.y = fr.bottom - fr.top;
         }
         return 0;
     case WM_LBUTTONDOWN:
@@ -1244,7 +1329,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             GetCursorPos(&p);
             ScreenToClient(h, &p);
             to_logical(p.x, p.y, &lx, &ly);
-            if (hit_at(lx, ly) >= 0 || (G.dlg_user < 0 && phit_at(lx, ly) >= 0)) {
+            int pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
+            if (pi >= 0 && (G.phits[pi].kind == EB_PH_LOGO || G.phits[pi].kind == EB_PH_LOG))
+                pi = -1;                      /* the bear is a secret: no hand over it (and the changelog box is not a button) */
+            if (hit_at(lx, ly) >= 0 || pi >= 0) {
                 SetCursor(LoadCursorW(NULL, IDC_HAND));
                 return TRUE;
             }
@@ -1303,14 +1391,58 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             G.edit_brush = CreateSolidBrush(cref(t->chip));
             return (LRESULT)G.edit_brush;
         }
+    case WM_APPCOMMAND:
+        {   /* second channel for media buttons: Windows sends them to the focused window when nobody else takes them */
+            int cmd = GET_APPCOMMAND_LPARAM(l);
+            double t = now_s();
+            if ((cmd == APPCOMMAND_MEDIA_PLAY_PAUSE || cmd == APPCOMMAND_MEDIA_PLAY || cmd == APPCOMMAND_MEDIA_PAUSE || cmd == APPCOMMAND_MEDIA_STOP) && G.prefs.media_keys) {
+                if (t - G.last_media >= 0.4) {
+                    G.last_media = t;
+                    eb_log("media button through WM_APPCOMMAND: %d", cmd);
+                    if (cmd == APPCOMMAND_MEDIA_PLAY_PAUSE) set_play(!G.app.playing);
+                    else set_play(cmd == APPCOMMAND_MEDIA_PLAY);
+                    redraw();
+                }
+                return TRUE;
+            }
+        }
+        break;
+    case EB_WM_SMTC:
+        {   /* a button of the headphones or of the Windows media controls (a lift-off pause comes this way) */
+            double now = now_s();
+            if (!G.prefs.media_keys || now - G.last_media < 0.4)       /* the same press can arrive on more than one channel */
+                return 0;
+            G.last_media = now;
+            if (w == EB_SMTC_PLAY) set_play(1);
+            else if (w == EB_SMTC_PAUSE || w == EB_SMTC_STOP) set_play(0);
+            redraw();
+        }
+        return 0;
     case WM_HOTKEY:
-        if (w == EB_HK_TOGGLE || w == EB_HK_MEDIA_TOGGLE) set_play(!G.app.playing);
-        else if (w == EB_HK_MEDIA_STOP) set_play(0);
+        if (w == EB_HK_TOGGLE) set_play(!G.app.playing);
+        else if (w == EB_HK_MEDIA_TOGGLE || w == EB_HK_MEDIA_STOP) {
+            double t = now_s();
+            if (t - G.last_media >= 0.4) {          /* the same press can also arrive through the media session */
+                G.last_media = t;
+                if (w == EB_HK_MEDIA_TOGGLE) set_play(!G.app.playing); else set_play(0);
+            }
+        }
         redraw();
         return 0;
     case WM_AUDIO_EVENT:
-        if (w == EB_AUDIO_DEVICE_CHANGED) say("Audio device changed", 4, 0);
-        else if (w == EB_AUDIO_FAILED) say("Audio unavailable: no output device could be opened", 6, 2);
+        if (w == EB_AUDIO_DEVICE_CHANGED) {
+            if (G.prefs.pause_dev && G.app.playing) {
+                set_play(0);
+                say("Paused: the output device changed", 6, 1);
+            } else {
+                say("Audio device changed", 4, 0);
+            }
+        } else if (w == EB_AUDIO_FAILED) {
+            say("Audio unavailable: no output device could be opened (retrying)", 8, 2);
+        } else if (w == EB_AUDIO_STARTED && G.app.toast_level == 2 && !strncmp(G.app.toast, "Audio unavailable", 17)) {
+            G.app.toast[0] = 0;                              /* the error is over: do not leave it on screen */
+            G.app.dirty = 1;
+        }
         redraw();
         return 0;
     case EB_WM_EXPORT_PROGRESS:
@@ -1367,6 +1499,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_DESTROY:
         KillTimer(h, TIMER_TICK);
         eb_hotkeys_remove(h);
+        eb_smtc_stop();
+        eb_duck_stop();
         eb_tray_remove(h);
         SetThreadExecutionState(ES_CONTINUOUS);
         PostQuitMessage(0);
@@ -1394,6 +1528,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     eb_view_state st;
     (void)prev; (void)cmd;
 
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);          /* the media session needs an apartment on the window's thread */
     mutex = CreateMutexW(NULL, FALSE, L"Local\\earbearc-single-instance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(CLASS_NAME, NULL);
@@ -1459,13 +1594,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     if (!RegisterClassExW(&wc))
         return 1;
 
+    G.mini = G.prefs.topmost == 2;                       /* "always on top: Compact" starts in the compact view, as in Python */
     build_state(&st);
     hgt = eb_view_height(&G.text.ops, &st);
     if (hgt <= 0)
         hgt = 799;
     G.ch = 0;                                            /* the first render creates the canvas without resizing */
     r.left = 0; r.top = 0;
-    r.right = (int)(EB_VIEW_W * G.scale + 0.5);
+    r.right = (int)((G.mini ? EB_MINI_W : EB_VIEW_W) * G.scale + 0.5);
     r.bottom = (int)(hgt * G.scale + 0.5);
     AdjustWindowRectEx(&r, style, FALSE, 0);
     w = r.right - r.left;
@@ -1480,6 +1616,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     apply_titlebar();
     sync_tray();
     register_hotkeys();
+    sync_smtc();
+    eb_audio_set_pause_on_change(G.audio, G.prefs.pause_dev);
+    eb_duck_enable(G.app.duck);
+    eb_duck_start();
     G.last_tick = now_s();
     G.cfg_t = G.last_tick;
     SetTimer(G.hwnd, TIMER_TICK, TICK_MS, NULL);

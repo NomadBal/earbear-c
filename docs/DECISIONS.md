@@ -100,3 +100,20 @@ Taken by Andrea on 2026-12-04, except where marked open.
     -8.8 dB), so it is felt more than heard, and it never rises with the volume setting more than the rest. It is a new rhythm pattern, Storm,
     selectable in the extended panel too (the density slider is the drops' density); the thunder level is fixed in the code (THUNDER_DB).
     Test: tests/test_storm.c. The Python version has no Storm.
+31. Headset pause (b8, Andrea's priority): three channels, all needing Windows to prove: (a) the Windows media session (smtc.c, WinRT
+    SystemMediaTransportControls loaded at run time, registered on the window, playback status kept in step with the play state) receives the
+    play/pause/stop that Bluetooth headsets send, including the pause some send when lifted off the head; (b) the media keys as hotkeys (b1);
+    (c) WM_APPCOMMAND on the window. A press that arrives on two channels is acted on once (0.4 s). Every button received is written to
+    earbear.log ("media session: button N"), so if the headphones still do not pause, the log says which channel (if any) they use.
+32. Device change (b8): audio.c listens to the Windows device notifications (IMMNotificationClient) instead of only polling, keeps the 0.5 s poll as a
+    safety net, tells the interface at once and reopens on the new default output. New option "pause when the output changes" (Settings > Audio,
+    settings.ini pause_on_device_change, OFF by default): when on, playback is paused on a change and the noise never reaches the new device.
+    Opening failures are logged with their HRESULT; if 44100 Hz float stereo is refused the device's own format is used (the engine is re-rated);
+    retries are quick (0.3 s) for the first 12 attempts, then 1 s; the on-screen error appears only after 3 failures and goes away when the audio starts.
+33. Ducking (b8): duck_win.c, a thread every 0.5 s: a session of a program in the browser/player list that is active with peak > 0.01 for 0.9 s
+    halves the noise; 4 s of silence releases it (Python timings). EarBear itself and system sounds never count.
+34. Compact view (b8): decision from the Python draw_mini: canvas 360x92, play/pause (36,46), way back (324,46), volume slider (180,46) half-width 76 without the
+    label and without toasts. Entering it closes the panel; "always on top: Compact" floats the window only in it and starts the program in it.
+35. Bear logo 77 px (+20%), no hand cursor over it (Andrea). Panel growth 0.4 s. Easter egg: the wink lasts 0.5 s, live frames pasted at the timer rate
+    without redrawing the window. Binaural gain 4.0 (+6 dB over Python, Andrea: still low after +3 dB).
+36. Not done (small, Python-only polish): the 0.1 s open/close animation of the panel sections, the spring scroll of the panel wheel.

@@ -54,7 +54,7 @@ int main(void)
                 CHECK(x->x0 >= 0 && x->x1 <= EB_PANEL_W && x->y0 >= 0 && x->y1 <= h && x->x0 <= x->x1 && x->y0 <= x->y1, "hit %d rect", k);
                 if (x->kind == EB_PH_OPT) {
                     CHECK(x->a >= 0 && x->a <= EB_OPT_ABOUT_TOOL, "hit %d opt id %d", k, x->a);
-                    if (x->a < EB_OPT_EXPORT_GO || x->a == EB_OPT_DEBUG)
+                    if (x->a < EB_OPT_EXPORT_GO || x->a == EB_OPT_DEBUG || x->a == EB_OPT_PAUSE_DEV)
                         CHECK(x->b >= 0 && x->b < eb_opt_count(x->a), "hit %d opt %d index %d of %d", k, x->a, x->b, eb_opt_count(x->a));
                 }
                 if (x->kind == EB_PH_SLIDER)

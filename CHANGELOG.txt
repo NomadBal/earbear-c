@@ -3,6 +3,16 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b8
+----------
+- Headphones: the Windows media session is registered, so the pause some headsets send when lifted off the head reaches EarBear.
+- New option: pause when the output device changes (Settings > Audio), off by default.
+- Audio: instant detection of a device change, quick retries, device format fallback, the error goes away when the sound is back.
+- Volume goes down for videos and music (browsers and players) as in the Python version.
+- Compact view (button left of the toolbar, or Always on top: Compact).
+- Panels grow in 0.4 s; the bear in About is 20% bigger, no hand cursor over it, the easter egg is smoother.
+- Binaural beats are 3 dB louder again.
+
 0.1.0.0-b7
 ----------
 - New preset Storm: low, soft rain drops and a very low distant thunder now and then that swells slowly.

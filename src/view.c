@@ -310,10 +310,27 @@ void eb_view_state_default(eb_view_state *st, const eb_theme *th)
     }
 }
 
+/* The compact view of earbear.py (draw_mini): play/pause at (36,46), the way back at (324,46), a short volume slider between them. */
+static int mini_player(const ctx *c, const eb_view_state *st)
+{
+    vk_button(c, 36, 46, st->playing ? "pause" : "play", st->playing, 18, 0);
+    vk_button_hit(36, 46, 18, EB_BTN_PLAY, st->playing ? "Pause" : "Play / Pause");
+    vk_button(c, 324, 46, "mini", 0, 18, 0);
+    vk_button_hit(324, 46, 18, EB_BTN_MINI, "Back to the full window");
+    {
+        eb_view_state s2 = *st;
+        s2.toast = NULL;                                   /* no toast in the compact view */
+        volume_row(c, 180, 46, 76, st->vol, 0, &s2, st->squash_u[EB_BANDS]);
+    }
+    return EB_MINI_H;
+}
+
 static int player(const ctx *c, const eb_view_state *st)
 {
     const eb_theme *th = c->th;
     const int W = EB_VIEW_W;
+    if (st->mini)
+        return mini_player(c, st);
     int i, k;
     char buf[64];
     double top = 88, bot = 240;

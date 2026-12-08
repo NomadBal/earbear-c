@@ -15,7 +15,7 @@ CASES = {
     'pink': ([0, -3, -6, -9, -12, -15, -18, -21, -24, -27], 0.0, 1.0, E.DEF_BIN, E.DEF_SW, E.DEF_RH),
     'brown_tape': ([0, -6, -12, -18, -24, -30, -36, -42, -48, -54], 0.3, 0.4, E.DEF_BIN, E.DEF_SW, E.DEF_RH),
     'infra_mono': ([0, -4, -14, -40, M, M, M, M, M, M], 0.0, 0.0, E.DEF_BIN, E.DEF_SW, E.DEF_RH),
-    'binaural': ([-30] * 10, 0.0, 1.0, dict(E.DEF_BIN, on=True, level=E.DEF_BIN['level'] + 3.0), E.DEF_SW, E.DEF_RH),   # +3 dB: the C engine's deliberate binaural gain (decision 28)
+    'binaural': ([-30] * 10, 0.0, 1.0, dict(E.DEF_BIN, on=True, level=E.DEF_BIN['level'] + 6.0), E.DEF_SW, E.DEF_RH),   # +6 dB: the C engine's deliberate binaural gain (decision 28)
     'swell': (E.SCENES['Sea']['db'], 0.0, 1.0, E.DEF_BIN, E.SCENES['Sea']['sw'], E.DEF_RH),
     'drops': (E.SCENES['Rain']['db'], 0.0, 1.0, E.DEF_BIN, E.DEF_SW, E.SCENES['Rain']['rh']),
     'crackle': (E.SCENES['Fireplace']['db'], 0.0, 1.0, E.DEF_BIN, E.SCENES['Fireplace']['sw'], E.SCENES['Fireplace']['rh']),

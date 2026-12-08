@@ -9,6 +9,7 @@
 #include "view.h"
 
 #define EB_PANEL_W 440
+#define EB_LOGO_SIZE 77         /* About logo: 64 px of the Python version + 20% */
 #define EB_PANEL_MARGIN 20      /* DRAWER_M */
 
 enum { EB_PANEL_NONE, EB_PANEL_EXT, EB_PANEL_SETT, EB_PANEL_ABOUT };
@@ -28,7 +29,7 @@ enum { EB_PH_SECTION = 40,      /* a = EB_SEC_*, or 100 for the Advanced bar */
 enum { EB_OPT_FOCUS_W, EB_OPT_SPREAD, EB_OPT_PITCH, EB_OPT_CYCLE, EB_OPT_CYCLE_EVERY, EB_OPT_ANIM_ON, EB_OPT_ANIM_PAT, EB_OPT_ANIM_DEPTH,
        EB_OPT_ANIM_COUNT, EB_OPT_ANIM_SPEED, EB_OPT_ANIM_DIR, EB_OPT_BIN_ON, EB_OPT_BIN_PRESET, EB_OPT_CUE_SOUND, EB_OPT_SW_ON,
        EB_OPT_RH_ON, EB_OPT_RH_PAT, EB_OPT_THEME, EB_OPT_AUTOSTART, EB_OPT_TRAY, EB_OPT_TOPMOST, EB_OPT_FADE, EB_OPT_MEDIA,
-       EB_OPT_DUCK, EB_OPT_AWAKE, EB_OPT_WIND, EB_OPT_HOTKEY, EB_OPT_EXPORT_MIN, EB_OPT_EXPORT_GO, EB_OPT_DEBUG, EB_OPT_ABOUT_TOOL };
+       EB_OPT_DUCK, EB_OPT_AWAKE, EB_OPT_WIND, EB_OPT_HOTKEY, EB_OPT_EXPORT_MIN, EB_OPT_EXPORT_GO, EB_OPT_DEBUG, EB_OPT_PAUSE_DEV, EB_OPT_ABOUT_TOOL };
 
 enum { EB_SL_FOCUS_F, EB_SL_BIN_CARRIER, EB_SL_BIN_BEAT, EB_SL_BIN_LEVEL, EB_SL_SW_DEPTH, EB_SL_SW_PERIOD, EB_SL_RH_RATE,
        EB_SL_RH_DENS, EB_SL_RH_TONE, EB_SL_RH_DECAY, EB_SL_RH_LEVEL, EB_SL_COUNT };
@@ -45,7 +46,7 @@ typedef struct {
     eb_anim anim;
     eb_binaural bin; eb_swell sw; eb_rhythm rh;
     int cue_on, cue_secs, chime_kind, playing;
-    int theme_light, autostart, tray, topmost, fade, media, duck, awake, wind, hotkey, export_min, debug;
+    int theme_light, autostart, tray, topmost, fade, media, duck, awake, wind, hotkey, export_min, debug, pause_dev;
     /* About */
     const char *about_lines[6]; int n_about;
     const char *log_text;               /* the changelog, lines separated by \n */

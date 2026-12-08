@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "logo64.h"
+#include "logo.h"
 #include "panel.h"
 #include "viewkit.h"
 
@@ -41,7 +41,7 @@ static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 7}, [EB_OPT_THEME] = {THEME, 3}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
-    [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2},
+    [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2}, [EB_OPT_PAUSE_DEV] = {ONOFF, 2},
 };
 
 /* Buttons that are actions (Export, the About tools) have no table: their value is the index. */
@@ -314,6 +314,7 @@ static double s_audio(const ctx *c, const eb_panel_state *st, double bx, double 
     y = row(c, st, bx, bw, y, "fade in/out", EB_OPT_FADE, st->fade ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "media keys", EB_OPT_MEDIA, st->media ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "volume down for videos and music", EB_OPT_DUCK, st->duck ? 1 : 0, 0);
+    y = row(c, st, bx, bw, y, "pause when the output changes", EB_OPT_PAUSE_DEV, st->pause_dev ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "keep awake", EB_OPT_AWAKE, st->awake, 0);
     y = row(c, st, bx, bw, y, "sleep fade-out", EB_OPT_WIND, st->wind ? 1 : 0, 0);
     return row(c, st, bx, bw, y, "play/pause Ctrl+Alt+", EB_OPT_HOTKEY, st->hotkey, 0);
@@ -338,10 +339,10 @@ static double a_head(const ctx *c, const eb_panel_state *st, double bx, double b
     int i;
     if (!dry(c)) {
         eb_img logo;
-        int x0 = (int)floor(cx + 0.5) - 32, y0 = (int)floor(y + 44 + 0.5) - 32;
-        logo.w = 64; logo.h = 64; logo.px = st->egg ? (uint8_t *)st->egg : (uint8_t *)EB_LOGO64;
+        int x0 = (int)floor(cx + 0.5) - EB_LOGO_SIZE / 2, y0 = (int)floor(y + 46 + 0.5) - EB_LOGO_SIZE / 2;
+        logo.w = EB_LOGO_SIZE; logo.h = EB_LOGO_SIZE; logo.px = st->egg ? (uint8_t *)st->egg : (uint8_t *)EB_LOGO;
         eb_cv_image_nw(c->cv, &logo, x0, y0);
-        vk_hit(x0, y0, x0 + 64, y0 + 64, EB_PH_LOGO, 0, 0, NULL);
+        vk_hit(x0, y0, x0 + EB_LOGO_SIZE, y0 + EB_LOGO_SIZE, EB_PH_LOGO, 0, 0, NULL);
         eb_cv_text(c->cv, cx, y + 100, "EarBear", EB_FONT_BIG, th->fg, EB_ANCHOR_C);
         snprintf(t, sizeof t, "Version %s", st->version);
         eb_cv_text(c->cv, cx, y + 126, t, EB_FONT_ITEM, th->dim, EB_ANCHOR_C);

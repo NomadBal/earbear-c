@@ -88,7 +88,7 @@ int eb_bear_frame(unsigned char *rgba, int size, double t)
     int iters;
     if (size < 16 || size > 256 || !rgba)
         return 1;
-    wink = 1 - sin(M_PI * fmin(1.0, fmax(0.0, (t - 1.2) / 0.3)));
+    wink = 1 - sin(M_PI * fmin(1.0, fmax(0.0, (t - 1.1) / 0.5)));     /* the wink lasts 0.5 s (Python 0.3 s): more frames of it */
     up = ease((t - 0.15) / 0.6) * (1 - ease((t - 1.9) / 0.55));
     wc = (int)(58 * K) / K; wh = fmax(1, (int)(10 * K)) / K; wl = (int)(12 * K) / K; wm = (int)(12 * K) / K;
     for (side = 0; side < 2; side++) {

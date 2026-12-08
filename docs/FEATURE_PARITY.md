@@ -17,15 +17,15 @@ exe run under Wine); [w] built, compiles, but only a Windows run can prove it (a
 - [x] Sleep timer: start/stop, +5m/+30m/+1h/+2h (right click subtracts), Reset, typed time, wind-down in the last 20%
 - [w] Chime every N minutes (Bell, Glass, Marimba, Bowl): engine tested, scheduling in app; chosen from the gear menu
 - [x] Volume safety: soft fade-in, slower rises above 75%, output limiter
-- [ ] Noise ducks to half while another program plays a sound (engine ready, no detection built)
+- [w] Noise ducks to half while a browser or media player plays (IAudioSessionManager2 watcher, same program list and timings as Python; needs Windows)
 - [w] Export to WAV, length 5/10/30 min (no format row: MP3 dropped on purpose); file dialog and thread need Windows
 - [w] Tray icon and menu
-- [w] Media keys / headset play-pause (as hotkeys, decision 2)
+- [w] Media keys / headset play-pause: hotkeys, Windows media session (SMTC), WM_APPCOMMAND; the three channels share a 0.4 s debounce
 - [w] Global Ctrl+Alt+N / P / Space play/pause
 - [x] Single instance (mutex; brings the first window forward)
 - [w] Always on top
-- [ ] Compact view (362x119)
-- [w] Follows the default audio device
+- [x] Compact view (360x92 client, 362x119 with the frame), "always on top: Compact" starts in it
+- [w] Follows the default audio device (instant notifications + 0.5 s poll); option "pause when the output changes"
 - [x] Keyboard: Space, Left/Right, Up/Down (Ctrl fine, Shift large), Ctrl+Q
 - [x] Themes: dark and light palettes (light has no Python reference screenshot)
 - [x] Settings in %LOCALAPPDATA%\earbearc\settings.ini, written at most once a minute and on quit, through a temporary file swapped in
