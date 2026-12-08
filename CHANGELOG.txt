@@ -3,6 +3,15 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b9
+----------
+- Fixed: the "pause when the output changes" button did not move.
+- Panels open in 0.25 s and their controls are visible from the first frame.
+- New OLED theme (pure black, violet accent).
+- Storm: more rain, a more present and more frequent thunder.
+- Ducking reacts in about 0.4 s and lets go after 1 s.
+- Fixed: the bear in About disappeared after the easter egg.
+
 0.1.0.0-b8
 ----------
 - Headphones: the Windows media session is registered, so the pause some headsets send when lifted off the head reaches EarBear.

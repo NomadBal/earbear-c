@@ -498,15 +498,15 @@ static int build_waves(eb_engine *e, const eb_rhythm *r)
  * A low rumble (noise through three one-pole low-passes at 75 Hz plus a weaker one at 140 Hz), no sharp start: it swells for 2.6 s, then
  * dies away over several seconds, with a slow irregular flutter. Peak about 9 dB under the noise of its own band, A-weighting compensation of the
  * low frequencies included, so it is felt more than heard. One every 25 to 70 s at a random pan. */
-#define THUNDER_DB (-4.0)
+#define THUNDER_DB (0.0)
 static int build_thunder(eb_engine *e)
 {
     int n = (int)(e->fs * 7.5), i, k;
     double *w = (double *)malloc((size_t)n * sizeof(double)), p1[3] = {0, 0, 0}, p2 = 0, fl = 0, a1, a2, a3, mx = 0.0;
     if (!w)
         return 1;
-    a1 = 1.0 - exp(-2 * M_PI * 75.0 / e->fs);
-    a2 = 1.0 - exp(-2 * M_PI * 140.0 / e->fs);
+    a1 = 1.0 - exp(-2 * M_PI * 95.0 / e->fs);
+    a2 = 1.0 - exp(-2 * M_PI * 220.0 / e->fs);
     a3 = 1.0 - exp(-2 * M_PI * 3.0 / e->fs);
     for (i = 0; i < n; i++) {
         double x = eb_rng_normal(&e->rng), y = x, t = (double)i / e->fs, env, flut;
@@ -552,7 +552,7 @@ static void thunder(eb_engine *e, const eb_rhythm *r)
     if (!e->th_wave && build_thunder(e))
         return;
     if (e->th_wait < 0 && e->th_pos < 0)
-        e->th_wait = (int)(eb_rng_uniform(&e->rng, 10.0, 25.0) * e->fs / H);       /* the first one comes after 10-25 s */
+        e->th_wait = (int)(eb_rng_uniform(&e->rng, 6.0, 14.0) * e->fs / H);       /* the first one comes after 10-25 s */
     if (e->th_pos < 0) {
         if (--e->th_wait > 0)
             return;
@@ -569,7 +569,7 @@ static void thunder(eb_engine *e, const eb_rhythm *r)
     e->th_pos += H;
     if (e->th_pos >= e->th_n) {
         e->th_pos = -1;
-        e->th_wait = (int)(eb_rng_uniform(&e->rng, 25.0, 70.0) * e->fs / H);
+        e->th_wait = (int)(eb_rng_uniform(&e->rng, 18.0, 40.0) * e->fs / H);
     }
 }
 
@@ -731,7 +731,7 @@ static double level_slew(int playing, int fade_on, int slow, int rising, double 
 static double duck_step(double dcur, int chime, int duck_media)
 {
     double dt = (chime || duck_media) ? 0.5 : 1.0;
-    return dcur + (dt - dcur) * (dt < dcur ? (chime ? 0.5 : 0.15) : 0.1);
+    return dcur + (dt - dcur) * (dt < dcur ? (chime ? 0.5 : 0.3) : 0.2);
 }
 
 static int cue_block(eb_engine *e, double *blk)

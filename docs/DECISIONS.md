@@ -117,3 +117,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
 35. Bear logo 77 px (+20%), no hand cursor over it (Andrea). Panel growth 0.4 s. Easter egg: the wink lasts 0.5 s, live frames pasted at the timer rate
     without redrawing the window. Binaural gain 4.0 (+6 dB over Python, Andrea: still low after +3 dB).
 36. Not done (small, Python-only polish): the 0.1 s open/close animation of the panel sections, the spring scroll of the panel wheel.
+37. b9 (Andrea's feedback): panel growth 0.25 s, content visible at once through a growing window; OLED theme (theme=oled, chip order Dark Light OLED Auto, accent b48cff);
+    Storm louder (drops -22 dB, thunder 6-14 s first then every 18-40 s, 95/220 Hz, peak -2 dB re the low band); ducking on after 0.25 s, off after 1 s, poll 120 ms
+    (Python: 0.9 s / 4 s / 0.5 s). Easter egg bug: the logo hole was not redrawn when the animation ended. The logo is already the Python icon (assets/earbear.ico), only the
+    animation frames are computed.

@@ -25,7 +25,7 @@ static const optdef ANIM_DIR[] = {{"Dips", 0}, {"Peaks", 1}};
 static const optdef BIN_PRESET[] = {{"Delta 2 Hz", 2}, {"Theta 6 Hz", 6}, {"Alpha 10 Hz", 10}, {"Beta 18 Hz", 18}, {"Gamma 40 Hz", 40}};
 static const optdef CHIMES[] = {{"Bell", 0}, {"Glass", 1}, {"Marimba", 2}, {"Bowl", 3}};
 static const optdef RH_PAT[] = {{"Single", 0}, {"Double", 1}, {"Train", 2}, {"Heartbeat", 3}, {"Drops", 4}, {"Crackle", 5}, {"Storm", 6}};
-static const optdef THEME[] = {{"Dark", 0}, {"Light", 1}, {"Auto", 2}};
+static const optdef THEME[] = {{"Dark", 0}, {"Light", 1}, {"OLED", 3}, {"Auto", 2}};
 static const optdef TOPMOST[] = {{"Off", 0}, {"On", 1}, {"Compact", 2}};
 static const optdef AWAKE[] = {{"Off", 0}, {"System", 1}, {"Screen", 2}};
 static const optdef HOTKEY[] = {{"Off", 0}, {"N", 1}, {"P", 2}, {"Space", 3}};
@@ -38,7 +38,7 @@ static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_ANIM_PAT] = {ANIM_PAT, 2}, [EB_OPT_ANIM_DEPTH] = {ANIM_DEPTH, 2}, [EB_OPT_ANIM_COUNT] = {ANIM_COUNT, 4},
     [EB_OPT_ANIM_SPEED] = {ANIM_SPEED, N(ANIM_SPEED)}, [EB_OPT_ANIM_DIR] = {ANIM_DIR, 2}, [EB_OPT_BIN_ON] = {ONOFF, 2},
     [EB_OPT_BIN_PRESET] = {BIN_PRESET, N(BIN_PRESET)}, [EB_OPT_CUE_SOUND] = {CHIMES, 4}, [EB_OPT_SW_ON] = {ONOFF, 2},
-    [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 7}, [EB_OPT_THEME] = {THEME, 3}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
+    [EB_OPT_RH_ON] = {ONOFF, 2}, [EB_OPT_RH_PAT] = {RH_PAT, 7}, [EB_OPT_THEME] = {THEME, 4}, [EB_OPT_AUTOSTART] = {ONOFF, 2},
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
     [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2}, [EB_OPT_PAUSE_DEV] = {ONOFF, 2},
@@ -561,25 +561,22 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     c.cv = cv; c.meas = cv; c.th = th;
     eb_cv_fill(cv, th->bg);
     eb_vk.hits = st->hits; eb_vk.max = st->max_hits; eb_vk.n = 0;
-    if (st->growing) {                  /* the frame of the panel grows from the button (the content appears when it is done) */
-        const double pw = EB_PANEL_W, l0 = 4, t0 = st->grow_oy - 15, r0 = 34, b0 = st->grow_oy + 15, l1 = 4, t1 = EB_PANEL_MARGIN,
-                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = st->grow_e;
-        double x0 = l0 + (l1 - l0) * e, y0 = t0 + (t1 - t0) * e, x1 = r0 + (r1 - r0) * e, y1 = b0 + (b1 - b0) * e, r;
-        if (x0 < 0) x0 = 0;
-        if (y0 < 0) y0 = 0;
-        if (x1 > pw) x1 = pw;
-        if (y1 > total) y1 = total;
-        if (x1 - x0 >= 4 && y1 - y0 >= 4) {
-            r = fmin(16.0, fmin((x1 - x0) / 2, (y1 - y0) / 2));
-            vk_frame(&c, (x0 + x1) / 2, (y0 + y1) / 2, (int)(x1 - x0), (int)(y1 - y0), r, eb_mix(th->acc, th->panel, 0.4), th->panel, th->panel, 0);
-        }
-        st->n_hits = 0;
-        eb_vk.hits = NULL;
-        return total;
-    }
     vk_frame_bt(&c, (4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
     layout(&c, st);
     vk_ripples(&c, st->fx, st->n_fx, 0, 0);
+    if (st->growing) {                  /* the whole panel, controls included, is shown at once through a window that grows from the button */
+        const double pw = EB_PANEL_W, l0 = 4, t0 = st->grow_oy - 15, r0 = 34, b0 = st->grow_oy + 15, l1 = 4, t1 = EB_PANEL_MARGIN,
+                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = st->grow_e;
+        int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > (int)pw - 1) x1 = (int)pw - 1;
+        if (y1 > total - 1) y1 = total - 1;
+        if (y0 > 0) eb_cv_rect(cv, 0, 0, (int)pw - 1, y0 - 1, th->bg, th->bg);
+        if (y1 < total - 1) eb_cv_rect(cv, 0, y1 + 1, (int)pw - 1, total - 1, th->bg, th->bg);
+        if (x0 > 0) eb_cv_rect(cv, 0, y0, x0 - 1, y1, th->bg, th->bg);
+        if (x1 < (int)pw - 1) eb_cv_rect(cv, x1 + 1, y0, (int)pw - 1, y1, th->bg, th->bg);
+    }
     st->n_hits = eb_vk.n;
     eb_vk.hits = NULL;
     return total;

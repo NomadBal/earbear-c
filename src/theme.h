@@ -14,7 +14,7 @@ typedef struct {
     int light;
 } eb_theme;
 
-extern const eb_theme EB_THEME_DARK, EB_THEME_LIGHT;
+extern const eb_theme EB_THEME_DARK, EB_THEME_LIGHT, EB_THEME_OLED;
 
 eb_rgb eb_mix(eb_rgb a, eb_rgb b, double t);        /* t = 0 gives a, t = 1 gives b (truncated like Python int()) */
 eb_rgb eb_lighter(eb_rgb c, double k);

@@ -107,7 +107,7 @@ static double now_s(void)
 }
 
 static COLORREF cref(eb_rgb c) { return RGB(c.r, c.g, c.b); }
-static const eb_theme *theme(void) { return G.prefs.light ? &EB_THEME_LIGHT : &EB_THEME_DARK; }
+static const eb_theme *theme(void) { return G.prefs.theme_mode == 3 ? &EB_THEME_OLED : (G.prefs.light ? &EB_THEME_LIGHT : &EB_THEME_DARK); }
 
 /* theme_mode 2 follows the Windows app mode (read only) */
 static void resolve_theme(void)
@@ -319,7 +319,7 @@ static void build_panel_state(eb_panel_state *ps, int main_h)
     ps->cue_secs = a->cue_on ? (int)ceil(a->cue_every_min * 60.0 - a->cue_acc) : a->cue_every_min * 60;
     ps->chime_kind = a->chime_kind; ps->playing = a->playing;
     ps->theme_light = p->theme_mode; ps->autostart = p->autostart; ps->tray = p->tray; ps->topmost = p->topmost;
-    ps->fade = a->fade_on; ps->media = p->media_keys; ps->duck = a->duck; ps->awake = p->awake; ps->wind = a->wind_on;
+    ps->fade = a->fade_on; ps->media = p->media_keys; ps->duck = a->duck; ps->pause_dev = p->pause_dev; ps->awake = p->awake; ps->wind = a->wind_on;
     ps->hotkey = p->hotkey; ps->export_min = p->export_min; ps->debug = p->debug;
     ps->version = EB_VERSION;
     {
@@ -414,10 +414,10 @@ static void anim_kick(void)
 static double spring(double t)
 {
     const double z = 0.5, w = 16.0, wd = w * sqrt(1 - z * z);
-    t *= 1.5;                                   /* the 0.6 s curve played in 0.4 s */
+    t *= 2.4;                                   /* the 0.6 s curve played in 0.25 s */
     return 1.0 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
 }
-#define GROW_SECS 0.4
+#define GROW_SECS 0.25
 
 static void spawn_fx(const eb_hit *h, int panel)
 {
@@ -478,7 +478,7 @@ static void anim_step(void)
     if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
         G.grow_t0 = 0;
     if (G.egg_t0 > 0) {
-        if (now - G.egg_t0 >= EB_EGG_SECS) G.egg_t0 = 0;
+        if (now - G.egg_t0 >= EB_EGG_SECS) { G.egg_t0 = 0; G.egg_hole = 0; G.need_render = 1; }       /* the plain logo is drawn again */
         else eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, now - G.egg_t0);
     }
     if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && !G.need_render && egg_fast()) {
@@ -955,7 +955,7 @@ static void panel_opt(int opt, int idx)
     case EB_OPT_SW_ON: a->sw.on = (int)v; break;
     case EB_OPT_RH_ON: a->rh.on = (int)v; break;
     case EB_OPT_RH_PAT: a->rh.pattern = (int)v; break;
-    case EB_OPT_THEME: G.prefs.theme_mode = idx; resolve_theme(); apply_titlebar(); break;
+    case EB_OPT_THEME: G.prefs.theme_mode = (int)v; resolve_theme(); apply_titlebar(); break;
     case EB_OPT_AUTOSTART: G.prefs.autostart = (int)v; set_autostart((int)v); break;
     case EB_OPT_TRAY: G.prefs.tray = (int)v; sync_tray(); break;
     case EB_OPT_TOPMOST: G.prefs.topmost = (int)v; if (v == 2) set_mini(1); apply_topmost(); break;

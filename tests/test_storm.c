@@ -72,13 +72,13 @@ int main(void)
             double n1 = 0, n0 = 0;
             int k;
             for (k = 0; k < 8; k++) { n1 += low_env[b - k]; n0 += low_env[b - 8 - k]; }
-            if (n1 > thr * 8 && n1 / n0 > 1.8) jump = 1;
+            if (n1 > thr * 8 && n1 / n0 > 2.5) jump = 1;
         }
     }
     printf("low band: noise median %.5f, thunder alone peaks at %.5f (%+.1f dB re noise), events %d\n", med, peak, 20 * log10(peak / med), events);
     CHECK(events >= 3, "thunder happens: %d events", events);
     CHECK(!jump, "the thunder swells, no sudden jump");
-    CHECK(20 * log10(peak / med) < -4.0 && 20 * log10(peak / med) > -14.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
+    CHECK(20 * log10(peak / med) < 1.0 && 20 * log10(peak / med) > -8.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
