@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b10
+-----------
+- Fixed: Auto theme selected OLED.
+- Fixed: the bear in About vanished during the easter egg.
+- Storm: a booming distant thunder every 3-5 s (overlapping), more present.
+- Ducking: starts after 0.12 s, lets go after 1.5 s without sound (and keeps holding through quiet passages), with smooth gain ramps.
+
 0.1.0.0-b9
 ----------
 - Fixed: the "pause when the output changes" button did not move.

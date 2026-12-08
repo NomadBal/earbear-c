@@ -121,3 +121,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
     Storm louder (drops -22 dB, thunder 6-14 s first then every 18-40 s, 95/220 Hz, peak -2 dB re the low band); ducking on after 0.25 s, off after 1 s, poll 120 ms
     (Python: 0.9 s / 4 s / 0.5 s). Easter egg bug: the logo hole was not redrawn when the animation ended. The logo is already the Python icon (assets/earbear.ico), only the
     animation frames are computed.
+38. b10: theme ids Dark 0, Light 1, OLED 2, Auto 3 (the chip index must equal the stored value). Ducking: on after 0.12 s above peak 0.01, held while the peak stays above 0.003,
+    off after 1.5 s below it (stops the pumping on quiet passages that Python also had); gain ramps per 46 ms block: down 0.08 (about 0.55 s), up 0.03 (about 1.6 s).
+    Storm thunder: three overlapping voices, one every 3-5 s (first after 2-4 s), swell 0.9 s, decay 1.5 s, +6 dB set point (peak about +3.7 dB over the low band noise).
+    The easter egg frame is pasted at the end of every panel render, so a hover redraw cannot leave the bear out.

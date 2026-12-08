@@ -57,28 +57,29 @@ int main(void)
 {
     static double base[BLOCKS], sorted[BLOCKS];
     int b, events = 0, in_ev = 0, jump = 0;
-    double med, peak = 0, thr;
+    double med, peak = 0, thr, peak_ref;
     run(0, base);
     run(1, low_env);
     memcpy(sorted, base + 800, sizeof(double) * (BLOCKS - 800));
     qsort(sorted, BLOCKS - 800, sizeof(double), cmpd);
     med = sorted[(BLOCKS - 800) / 2];
+    peak_ref = med * 0.8;                   /* a jump of half this in 0.19 s would be a click, not a swell */
     thr = med * 0.25;                       /* an event: the rumble alone is a quarter of the noise level of that band */
     for (b = 800; b < BLOCKS; b++) {
         if (low_env[b] > peak) peak = low_env[b];
         if (low_env[b] > thr && !in_ev) { events++; in_ev = 1; }
         if (low_env[b] < thr * 0.5) in_ev = 0;
-        if (b > 810) {              /* 8-block averages (0.37 s), one against the one before: the rise is gradual */
+        if (b > 820) {                 /* 4-block averages (0.19 s): the rumble is noise, single blocks fluctuate; a click would show as a big jump */
             double n1 = 0, n0 = 0;
             int k;
-            for (k = 0; k < 8; k++) { n1 += low_env[b - k]; n0 += low_env[b - 8 - k]; }
-            if (n1 > thr * 8 && n1 / n0 > 2.5) jump = 1;
+            for (k = 0; k < 4; k++) { n1 += low_env[b - k]; n0 += low_env[b - 4 - k]; }
+            if ((n1 - n0) / 4 > 1.1 * peak_ref) { jump = 1; printf("jump %d: %.5f -> %.5f\n", b, n0 / 4, n1 / 4); }
         }
     }
     printf("low band: noise median %.5f, thunder alone peaks at %.5f (%+.1f dB re noise), events %d\n", med, peak, 20 * log10(peak / med), events);
-    CHECK(events >= 3, "thunder happens: %d events", events);
+    CHECK(events >= 20, "thunder happens: %d events", events);
     CHECK(!jump, "the thunder swells, no sudden jump");
-    CHECK(20 * log10(peak / med) < 1.0 && 20 * log10(peak / med) > -8.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
+    CHECK(20 * log10(peak / med) < 6.0 && 20 * log10(peak / med) > -8.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

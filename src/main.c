@@ -107,12 +107,12 @@ static double now_s(void)
 }
 
 static COLORREF cref(eb_rgb c) { return RGB(c.r, c.g, c.b); }
-static const eb_theme *theme(void) { return G.prefs.theme_mode == 3 ? &EB_THEME_OLED : (G.prefs.light ? &EB_THEME_LIGHT : &EB_THEME_DARK); }
+static const eb_theme *theme(void) { return G.prefs.theme_mode == 2 ? &EB_THEME_OLED : (G.prefs.light ? &EB_THEME_LIGHT : &EB_THEME_DARK); }
 
-/* theme_mode 2 follows the Windows app mode (read only) */
+/* theme_mode 3 follows the Windows app mode (read only) */
 static void resolve_theme(void)
 {
-    if (G.prefs.theme_mode == 2) {
+    if (G.prefs.theme_mode == 3) {
         DWORD v = 0, n = sizeof v;
         if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &v, &n) == ERROR_SUCCESS)
             G.prefs.light = v != 0;
@@ -539,6 +539,8 @@ static void render(void)
                 memcpy((uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4, (uint8_t *)G.pbits + ((size_t)(y + G.scroll) * EB_PANEL_W) * 4, (size_t)EB_PANEL_W * 4);
         }
     }
+    if (G.egg_t0 > 0 && G.panel == EB_PANEL_ABOUT)
+        egg_fast();                                       /* the panel was drawn without the bear: put the live frame in */
     GdiFlush();
     G.need_render = 0;
 }

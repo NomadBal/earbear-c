@@ -113,20 +113,20 @@ static DWORD WINAPI watcher(LPVOID arg)
                 InterlockedExchange(&g_flag, 0);
             } else {
                 failures = 0;
-                if (pk > 0.01) {
+                if (pk > (g_flag ? 0.003 : 0.01)) {      /* hysteresis: a quieter passage of the same sound does not let go */
                     if (since == 0.0)
                         since = now;
                     last = now;
-                } else if (!g_flag || now - last >= 1.0) {
+                } else if (!g_flag || now - last >= 1.5) {
                     since = 0.0;
                 }
-                InterlockedExchange(&g_flag, since != 0.0 && now - since >= 0.25);
+                InterlockedExchange(&g_flag, since != 0.0 && now - since >= 0.12);
             }
         } else {
             since = 0.0;
             InterlockedExchange(&g_flag, 0);
         }
-        Sleep(120);
+        Sleep(60);
     }
     InterlockedExchange(&g_flag, 0);
     if (en)

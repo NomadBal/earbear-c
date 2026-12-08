@@ -102,7 +102,7 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
         else if (!strcmp(key, "chime_on")) a->cue_on = atoi(val) != 0;
         else if (!strcmp(key, "chime_every")) a->cue_every_min = (int)clampd(atof(val), 1, 240);
         else if (!strcmp(key, "chime_kind")) a->chime_kind = (int)clampd(atof(val), 0, 3);
-        else if (!strcmp(key, "theme")) { p->theme_mode = !strcmp(val, "light") ? 1 : (!strcmp(val, "auto") ? 2 : (!strcmp(val, "oled") ? 3 : 0)); p->light = p->theme_mode == 1; }
+        else if (!strcmp(key, "theme")) { p->theme_mode = !strcmp(val, "light") ? 1 : (!strcmp(val, "auto") ? 3 : (!strcmp(val, "oled") ? 2 : 0)); p->light = p->theme_mode == 1; }
         else if (!strcmp(key, "autostart")) p->autostart = atoi(val) != 0;
         else if (!strcmp(key, "debug")) p->debug = atoi(val) != 0;
         else if (!strcmp(key, "pause_on_device_change")) p->pause_dev = atoi(val) != 0;
@@ -209,7 +209,7 @@ size_t eb_settings_format(const eb_app *a, const eb_prefs *p, char *buf, size_t 
     pos = put(buf, cap, pos, "preset=%s\n", a->cur);
     pos = put(buf, cap, pos, "sleep_minutes=%d\nfade=%d\nwind_down=%d\nduck=%d\nglide=%d\nloudness=%d\n", a->sleep_minutes, a->fade_on, a->wind_on, a->duck, a->glide_on, a->loud_on);
     pos = put(buf, cap, pos, "chime_on=%d\nchime_every=%d\nchime_kind=%d\n", a->cue_on, a->cue_every_min, a->chime_kind);
-    pos = put(buf, cap, pos, "theme=%s\nsections=%u\nadvanced=%d\nautostart=%d\ndebug=%d\npause_on_device_change=%d\ntopmost=%d\ntray=%d\nmedia_keys=%d\nawake=%d\nhotkey=%d\nexport_min=%d\n", p->theme_mode == 1 ? "light" : (p->theme_mode == 2 ? "auto" : (p->theme_mode == 3 ? "oled" : "dark")), p->open, p->advx, p->autostart, p->debug, p->pause_dev, p->topmost, p->tray, p->media_keys, p->awake, p->hotkey, p->export_min);
+    pos = put(buf, cap, pos, "theme=%s\nsections=%u\nadvanced=%d\nautostart=%d\ndebug=%d\npause_on_device_change=%d\ntopmost=%d\ntray=%d\nmedia_keys=%d\nawake=%d\nhotkey=%d\nexport_min=%d\n", p->theme_mode == 1 ? "light" : (p->theme_mode == 3 ? "auto" : (p->theme_mode == 2 ? "oled" : "dark")), p->open, p->advx, p->autostart, p->debug, p->pause_dev, p->topmost, p->tray, p->media_keys, p->awake, p->hotkey, p->export_min);
     if (p->has_pos)
         pos = put(buf, cap, pos, "window=%d,%d\n", p->win_x, p->win_y);
     pos = put_layers(buf, cap, pos, "", &a->bin, &a->sw, &a->rh, &a->anim, a->width);
