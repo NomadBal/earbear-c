@@ -125,3 +125,5 @@ Taken by Andrea on 2026-12-04, except where marked open.
     off after 1.5 s below it (stops the pumping on quiet passages that Python also had); gain ramps per 46 ms block: down 0.08 (about 0.55 s), up 0.03 (about 1.6 s).
     Storm thunder: three overlapping voices, one every 3-5 s (first after 2-4 s), swell 0.9 s, decay 1.5 s, +6 dB set point (peak about +3.7 dB over the low band noise).
     The easter egg frame is pasted at the end of every panel render, so a hover redraw cannot leave the bear out.
+39. b11: Storm thunder redone as booms (12 ms attack, up to 10 rolling sub-booms in the first 7 s, each weaker, a low tail, 9 s, four voices, +2 dB set point, peak about +4.7 dB over
+    the low band noise); the swell/decay shape of b8-b10 sounded like waves. Tray menu: Export WAV removed (Andrea).

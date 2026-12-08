@@ -3,6 +3,11 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b11
+-----------
+- Storm: the thunder is now a real boom: a hard low hit, then more booms rolling after it, 9 s long.
+- The tray menu no longer has Export WAV (export stays in Settings).
+
 0.1.0.0-b10
 -----------
 - Fixed: Auto theme selected OLED.

@@ -1470,7 +1470,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             case EB_CMD_OPEN: show_window(); break;
             case EB_CMD_PLAY: set_play(1); break;
             case EB_CMD_PAUSE: set_play(0); break;
-            case EB_CMD_EXPORT: do_export(); break;
             case EB_CMD_QUIT: quit_app(); break;
             }
         }

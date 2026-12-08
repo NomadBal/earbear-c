@@ -6,7 +6,7 @@
 #include <windows.h>
 
 #define EB_WM_TRAY (WM_APP + 1)
-enum { EB_CMD_OPEN = 1001, EB_CMD_PLAY = 1002, EB_CMD_PAUSE = 1003, EB_CMD_EXPORT = 1004, EB_CMD_QUIT = 1005 };
+enum { EB_CMD_OPEN = 1001, EB_CMD_PLAY = 1002, EB_CMD_PAUSE = 1003, EB_CMD_QUIT = 1005 };
 
 int eb_tray_add(HWND hwnd, HICON icon, const wchar_t *tip);       /* 0 on success */
 void eb_tray_remove(HWND hwnd);
