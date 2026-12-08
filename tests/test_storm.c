@@ -16,7 +16,7 @@ static int checks, fails;
 
 #define BLOCKS 5200
 
-static double low_env[BLOCKS];
+static double low_env[BLOCKS], omax;
 
 static int cmpd(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 
@@ -43,6 +43,8 @@ static void run(int thunder, double *env)
         eb_app_engine_params(&a, now, &p);
         eb_engine_step(e, &p, out);
         for (i = 0; i < EB_HOP; i++) {
+            if (fabs(out[2 * i]) > omax) omax = fabs(out[2 * i]);
+            if (fabs(out[2 * i + 1]) > omax) omax = fabs(out[2 * i + 1]);
             lp += al * (out[2 * i] - lp);
             s += lp * lp;
         }
@@ -70,8 +72,10 @@ int main(void)
         if (low_env[b] < low_env[b - 1] * 0.95) in_ev = 0;
     }
     printf("low band: noise median %.5f, thunder alone peaks at %.5f (%+.1f dB re noise), events %d\n", med, peak, 20 * log10(peak / med), events);
+    printf("highest sample of the whole output: %.3f\n", omax);
+    CHECK(omax < 0.95, "the loudest thunders do not clip: %.3f", omax);
     CHECK(events >= 15, "thunder happens: %d events", events);
-    CHECK(20 * log10(peak / med) < 6.0 && 20 * log10(peak / med) > -8.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
+    CHECK(20 * log10(peak / med) < 16.0 && 20 * log10(peak / med) > -8.0, "thunder stays quiet: %+.1f dB over the low band", 20 * log10(peak / med));
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

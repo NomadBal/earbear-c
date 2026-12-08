@@ -25,6 +25,7 @@ static int lf_ready;
 
 typedef struct { int ht; double a, p; } event;
 
+#define TH_VARIANTS 5               /* distinct pre-rendered thunders, so no two in a row are alike */
 struct eb_engine {
     int fs;
     eb_rng rng;
@@ -45,8 +46,8 @@ struct eb_engine {
     double *cue_wave; int cue_n, cue_kind, cue_req, cue_pos, cue_wait;
     double re[NB], im[NB], mid[N], side[N], fftbuf[2 * N], gbuf[NB];
     double blk[2][H];
-    double *th_wave; int th_n, th_pos[4], th_wait;       /* distant thunder: pre-rendered rumble, position (-1 = none), blocks to the next one */
-    double th_pan[4];
+    float *th_wave[TH_VARIANTS]; int th_n, th_pos[4], th_var[4], th_wait;       /* distant thunder: pre-rendered rumble, position (-1 = none), blocks to the next one */
+    double th_pan[4], th_gain[4];
 };
 
 static double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -133,7 +134,8 @@ static void free_waves(eb_engine *e)
     for (i = 0; i < 4; i++) { free(e->waves[i]); e->waves[i] = NULL; }
     for (i = 0; i < 2; i++) { free(e->thumps[i]); e->thumps[i] = NULL; }
     for (i = 0; i < 6; i++) { free(e->cwaves[i]); e->cwaves[i] = NULL; }
-    free(e->th_wave); e->th_wave = NULL; e->th_n = 0; e->th_pos[0] = e->th_pos[1] = e->th_pos[2] = e->th_pos[3] = -1; e->th_wait = -1;
+    { int q; for (q = 0; q < TH_VARIANTS; q++) { free(e->th_wave[q]); e->th_wave[q] = NULL; } }
+    e->th_n = 0; e->th_pos[0] = e->th_pos[1] = e->th_pos[2] = e->th_pos[3] = -1; e->th_wait = -1;
     e->waves_ready = 0;
 }
 
@@ -498,7 +500,7 @@ static int build_waves(eb_engine *e, const eb_rhythm *r)
  * A boom, not a swell: a hard low hit (attack 12 ms) followed by several more booms that roll after it at irregular times, each a little weaker,
  * and a long low tail. The sound is noise through low-passes at about 70 and 160 Hz, so it is felt in the chest more than heard. 9 s long. */
 #define THUNDER_DB (2.0)
-static int build_thunder(eb_engine *e)
+static int build_thunder(eb_engine *e, int variant)
 {
     int n = (int)(e->fs * 9.0), i, k, nb = 0;
     double *w = (double *)malloc((size_t)n * sizeof(double)), p1[4] = {0, 0, 0, 0}, p2[2] = {0, 0}, a1, a2, mx = 0.0;
@@ -546,8 +548,18 @@ static int build_thunder(eb_engine *e)
         mx = 1e-12;
     for (i = 0; i < n; i++)
         w[i] /= mx;
-    free(e->th_wave);
-    e->th_wave = w;
+    {
+        float *f = (float *)malloc((size_t)n * sizeof(float));
+        if (!f) {
+            free(w);
+            return 1;
+        }
+        for (i = 0; i < n; i++)
+            f[i] = (float)w[i];
+        free(w);
+        free(e->th_wave[variant]);
+        e->th_wave[variant] = f;
+    }
     e->th_n = n;
     return 0;
 }
@@ -561,29 +573,51 @@ static void thunder(eb_engine *e, const eb_rhythm *r)
         e->th_wait = -1;
         return;
     }
-    if (!e->th_wave && build_thunder(e))
-        return;
+    {   /* one more of the pre-rendered variants per block until all are ready: no long pause at the start */
+        int q;
+        for (q = 0; q < TH_VARIANTS; q++)
+            if (!e->th_wave[q]) {
+                if (build_thunder(e, q))
+                    return;
+                break;
+            }
+        if (!e->th_wave[0])
+            return;
+    }
     if (e->th_wait < 0)
         e->th_wait = (int)(eb_rng_uniform(&e->rng, 2.0, 4.0) * e->fs / H);         /* the first one comes after 2-4 s */
     if (--e->th_wait <= 0) {                                                        /* a new one every 3-5 s, overlapping the last */
         for (v = 0; v < 4; v++)
             if (e->th_pos[v] < 0) {
                 e->th_pos[v] = 0;
-                e->th_pan[v] = eb_rng_uniform(&e->rng, -0.4, 0.4);
+                e->th_pan[v] = eb_rng_uniform(&e->rng, -0.5, 0.5);
+                {   /* random strength: many soft ones (as in b11), some medium, a few loud */
+                    double u = eb_rng_uniform(&e->rng, 0.0, 1.0);
+                    e->th_gain[v] = pow(10.0, (u < 0.4 ? eb_rng_uniform(&e->rng, -3.0, 1.0) : (u < 0.75 ? eb_rng_uniform(&e->rng, 2.0, 6.0) : eb_rng_uniform(&e->rng, 7.0, 11.0))) / 20.0);
+                }
+                {
+                    int q, ready = 0, pick;
+                    for (q = 0; q < TH_VARIANTS; q++)
+                        ready += e->th_wave[q] != NULL;
+                    pick = (int)eb_rng_uniform(&e->rng, 0.0, (double)ready);
+                    e->th_var[v] = pick >= ready ? ready - 1 : pick;
+                }
                 break;
             }
-        e->th_wait = (int)(eb_rng_uniform(&e->rng, 3.0, 5.0) * e->fs / H);
+        {   double u = eb_rng_uniform(&e->rng, 0.0, 1.0);                      /* 2 to 7 s, more often short */
+            e->th_wait = (int)((2.0 + 5.0 * u * u) * e->fs / H);
+        }
     }
     g = pow(10.0, THUNDER_DB / 20) * eb_low_boost(80.0) / fmax(e->trim, 0.05);
     for (v = 0; v < 4; v++) {
         double gl, gr;
         if (e->th_pos[v] < 0)
             continue;
-        gl = g * (1 - fmax(0.0, e->th_pan[v]));
-        gr = g * (1 + fmin(0.0, e->th_pan[v]));
+        gl = g * e->th_gain[v] * (1 - fmax(0.0, e->th_pan[v]));
+        gr = g * e->th_gain[v] * (1 + fmin(0.0, e->th_pan[v]));
         for (i = 0; i < H && e->th_pos[v] + i < e->th_n; i++) {
-            e->blk[0][i] += e->th_wave[e->th_pos[v] + i] * gl;
-            e->blk[1][i] += e->th_wave[e->th_pos[v] + i] * gr;
+            e->blk[0][i] += e->th_wave[e->th_var[v]][e->th_pos[v] + i] * gl;
+            e->blk[1][i] += e->th_wave[e->th_var[v]][e->th_pos[v] + i] * gr;
         }
         e->th_pos[v] += H;
         if (e->th_pos[v] >= e->th_n)

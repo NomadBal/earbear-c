@@ -127,3 +127,5 @@ Taken by Andrea on 2026-12-04, except where marked open.
     The easter egg frame is pasted at the end of every panel render, so a hover redraw cannot leave the bear out.
 39. b11: Storm thunder redone as booms (12 ms attack, up to 10 rolling sub-booms in the first 7 s, each weaker, a low tail, 9 s, four voices, +2 dB set point, peak about +4.7 dB over
     the low band noise); the swell/decay shape of b8-b10 sounded like waves. Tray menu: Export WAV removed (Andrea).
+40. b12: Storm thunder: 5 pre-rendered variants picked at random, strength per thunder 40% soft (-3..+1 dB, as b11), 35% medium (+2..+6), 25% loud (+7..+11), pan +-0.5,
+    gap 2-7 s (squared random, short ones more often). Loudest peak about +13 dB over the low band noise; whole output stays under 0.13 at the default volume (no clipping).

@@ -3,6 +3,10 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b12
+-----------
+- Storm thunder: five different booms, random strength (many soft, some medium, a few much louder), random position, 2 to 7 s apart.
+
 0.1.0.0-b11
 -----------
 - Storm: the thunder is now a real boom: a hard low hit, then more booms rolling after it, 9 s long.
