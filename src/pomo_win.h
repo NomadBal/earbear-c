@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The Windows side of the Pomodoro timer: the notification sounds (played from memory, independent of EarBear's own audio stream, so they
- * work while the noise is paused) and the progress bar on the taskbar button. */
+/* The Windows side of the Pomodoro timer: the notification sounds (mixed into EarBear's own audio stream, so they work while the noise
+ * is paused and open no second device) and the progress bar on the taskbar button. */
 #ifndef EB_POMO_WIN_H
 #define EB_POMO_WIN_H
 
 #include <windows.h>
 #include "pomo.h"
+#include "audio.h"
 
-void eb_pomo_sound_init(void);                      /* builds the two sounds once */
+void eb_pomo_sound_init(eb_audio *a);               /* the sounds are mixed into this audio stream */
 void eb_pomo_sound_play(int sound, int loop);       /* EB_SND_*; a loop stops after 60 s by itself */
 void eb_pomo_sound_stop(void);                      /* any click is an acknowledgement */
 void eb_pomo_sound_tick(void);                      /* call about once a second: ends a loop that ran for 60 s */

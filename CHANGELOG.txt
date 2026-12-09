@@ -3,6 +3,15 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b3
+----------
+- Much less lag: a panel is drawn again only when what it shows changes (one draw took 30 to 130 ms and happened on every mouse move);
+  the opening animation is applied on the finished picture, so it runs at full speed; frames and digits are remembered between redraws;
+  the window is redrawn on a mouse move only when the pointer changes control (or while dragging).
+- The timer sounds are mixed into EarBear's own audio stream instead of a second Windows sound device: no more stutter when one starts.
+  The program no longer uses WINMM at all.
+- Debug option: a redraw slower than 30 ms is written to the log.
+
 0.2.0.0-b2
 ----------
 - Fix: closing the timer panel made the window bigger (the window scale ignored the panel width).

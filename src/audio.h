@@ -12,6 +12,9 @@
 #include "engine.h"
 
 enum { EB_AUDIO_DEVICE_CHANGED = 1, EB_AUDIO_FAILED = 2, EB_AUDIO_STARTED = 3 };
+#include <stddef.h>
+#include <stdint.h>
+
 typedef void (*eb_audio_notify)(void *ctx, int event);     /* called from the audio thread: only post a message */
 
 typedef struct eb_audio eb_audio;
@@ -22,6 +25,9 @@ void eb_audio_destroy(eb_audio *a);
 void eb_audio_set_params(eb_audio *a, const eb_engine_params *p);     /* any thread */
 void eb_audio_set_pause_on_change(eb_audio *a, int on);
 void eb_audio_request_chime(eb_audio *a);
+/* A short mono sound (16 bit, src_rate Hz) mixed over the output, even while the noise is paused; loop repeats it until stopped. */
+void eb_audio_play_shot(eb_audio *a, const int16_t *pcm, size_t n, int src_rate, int loop);
+void eb_audio_stop_shot(eb_audio *a);
 int eb_audio_set_chime_kind(eb_audio *a, int kind);
 int eb_audio_chiming(eb_audio *a);
 void eb_audio_device_name(eb_audio *a, char *out, int cap);          /* friendly name of the current output, UTF-8 */

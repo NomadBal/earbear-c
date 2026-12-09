@@ -27,6 +27,9 @@ struct eb_audio {
     wchar_t dev_name[128];
     int fails;                               /* consecutive failed attempts to open a device */
     int engine_rate;
+    float *shot;                             /* a short notification sound mixed over the stream (the timer's ding), at the stream rate */
+    size_t shot_n, shot_pos;
+    int shot_loop;
 };
 
 static volatile LONG g_rate = RATE;
@@ -109,6 +112,22 @@ static void fill(eb_audio *a, float *dst, UINT32 frames, int nch)
             a->cur_pos = 0;
             a->fifo_head = (a->fifo_head + 1) % DEPTH;
             a->fifo_count--;
+        }
+    }
+    for (i = 0; i < frames && a->shot; i++) {          /* the notification sound, over whatever plays (or over silence) */
+        float *d = dst + (size_t)nch * i, v = a->shot[a->shot_pos];
+        int c;
+        for (c = 0; c < nch; c++) {
+            float x = d[c] + v;
+            d[c] = x > 1.0f ? 1.0f : (x < -1.0f ? -1.0f : x);
+        }
+        if (++a->shot_pos >= a->shot_n) {
+            a->shot_pos = 0;
+            if (!a->shot_loop) {
+                free(a->shot);
+                a->shot = NULL;
+                a->shot_n = 0;
+            }
         }
     }
     LeaveCriticalSection(&a->cs_fifo);
@@ -447,6 +466,8 @@ void eb_audio_destroy(eb_audio *a)
 {
     if (!a)
         return;
+    free(a->shot);
+    a->shot = NULL;
     a->run = 0;
     SetEvent(a->dev_event);
     if (a->renderer) {
@@ -471,6 +492,44 @@ void eb_audio_set_params(eb_audio *a, const eb_engine_params *p)
     EnterCriticalSection(&a->cs_params);
     a->params = *p;
     LeaveCriticalSection(&a->cs_params);
+}
+
+void eb_audio_play_shot(eb_audio *a, const int16_t *pcm, size_t n, int src_rate, int loop)
+{
+    size_t out_n, i;
+    float *buf;
+    int rate = (int)g_rate;
+    if (!a || !pcm || n < 2 || src_rate < 8000 || n > 200000)
+        return;
+    out_n = n * (size_t)rate / (size_t)src_rate;
+    buf = (float *)malloc(out_n * sizeof *buf);
+    if (!buf)
+        return;
+    for (i = 0; i < out_n; i++) {                        /* linear resampling to the stream rate */
+        double x = (double)i * src_rate / rate;
+        size_t k = (size_t)x;
+        double f = x - (double)k;
+        double s0 = pcm[k < n ? k : n - 1], s1 = pcm[k + 1 < n ? k + 1 : n - 1];
+        buf[i] = (float)((s0 + (s1 - s0) * f) / 32768.0);
+    }
+    EnterCriticalSection(&a->cs_fifo);
+    free(a->shot);
+    a->shot = buf;
+    a->shot_n = out_n;
+    a->shot_pos = 0;
+    a->shot_loop = loop != 0;
+    LeaveCriticalSection(&a->cs_fifo);
+}
+
+void eb_audio_stop_shot(eb_audio *a)
+{
+    if (!a)
+        return;
+    EnterCriticalSection(&a->cs_fifo);
+    free(a->shot);
+    a->shot = NULL;
+    a->shot_n = 0;
+    LeaveCriticalSection(&a->cs_fifo);
 }
 
 void eb_audio_set_pause_on_change(eb_audio *a, int on) { InterlockedExchange(&a->pause_on_change, on != 0); }

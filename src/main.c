@@ -91,6 +91,8 @@ typedef struct {
     int edit_field;                         /* edit_kind 2: which timer number the box types */
     int dlg_kind;                           /* the question inside the window: 0 delete a user preset, 1 overwrite a timer preset */
     int pomo_sec;                           /* the second the timer showed last, to redraw once a second */
+    int hover_key;                          /* what the pointer was over at the last redraw (see on_mousemove) */
+    uint64_t pkey, lkey;                    /* what each panel picture was drawn from (see panel_key) */
     char pomo_clock[16];
     eb_hit phits[400];
     int n_phits;
@@ -450,6 +452,33 @@ static int make_panel_dib(HBITMAP *dib, void **bits, int *cur_h, int h)
     return *dib && *bits ? 0 : 1;
 }
 
+/* A panel is drawn again only when what it shows has changed: drawing one takes 30 to 130 ms, and the window is redrawn on every mouse move. */
+static uint64_t fnv(const void *p, size_t n, uint64_t h)
+{
+    const unsigned char *b = (const unsigned char *)p;
+    size_t i;
+    for (i = 0; i < n; i++)
+        h = (h ^ b[i]) * 1099511628211ULL;
+    return h;
+}
+
+static uint64_t panel_key(const eb_panel_state *ps, HBITMAP dib, int total)
+{
+    eb_panel_state t = *ps;
+    uint64_t h = 1469598103934665603ULL;
+    int i;
+    t.hits = NULL; t.n_hits = 0; t.max_hits = 0; t.fx = NULL;
+    t.growing = 0; t.grow_e = 0; t.grow_oy = 0;             /* the opening animation is applied afterwards, on the picture */
+    h = fnv(&t, sizeof t, h);
+    if (ps->fx && ps->n_fx > 0)
+        h = fnv(ps->fx, (size_t)ps->n_fx * sizeof *ps->fx, h);
+    for (i = 0; i < ps->n_about; i++)
+        if (ps->about_lines[i]) h = fnv(ps->about_lines[i], strlen(ps->about_lines[i]), h);
+    if (ps->log_text) h = fnv(ps->log_text, strlen(ps->log_text), h);
+    h = fnv(&dib, sizeof dib, h);
+    return fnv(&total, sizeof total, h);
+}
+
 static int make_pdib(int h) { return make_panel_dib(&G.pdib, &G.pbits, &G.pdib_h, h); }
 
 /* the finished picture while the left panel is open: w x h, in its own device context */
@@ -586,7 +615,19 @@ static void anim_step(void)
     }
 }
 
+static void render_inner(void);
+
+/* With the debug option on, a redraw that takes 30 ms or more is written to the log. */
 static void render(void)
+{
+    ULONGLONG t0 = GetTickCount64(), dt;
+    render_inner();
+    dt = GetTickCount64() - t0;
+    if (G.prefs.debug && dt >= 30)
+        eb_log("slow redraw: %lu ms", (unsigned long)dt);
+}
+
+static void render_inner(void)
 {
     eb_view_state st;
     eb_canvas *cv;
@@ -616,21 +657,29 @@ static void render(void)
         build_panel_state(&ps, h, G.panel);
         total = eb_panel_height(&G.text.ops, &ps);
         if (total > 0 && !make_pdib(total)) {
-            HGDIOBJ prev = SelectObject(G.mem, G.pdib);       /* the text backend draws into the bitmap selected in the DC */
-            pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.pbits, &G.text.ops);
-            if (pcv) {
-                eb_panel_draw(pcv, &ps);
-                eb_cv_free(pcv);
+            uint64_t key = panel_key(&ps, G.pdib, total);
+            if (key != G.pkey) {
+                HGDIOBJ prev = SelectObject(G.mem, G.pdib);       /* the text backend draws into the bitmap selected in the DC */
+                pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.pbits, &G.text.ops);
+                if (pcv) {
+                    eb_panel_draw(pcv, &ps);
+                    eb_cv_free(pcv);
+                }
+                GdiFlush();
+                SelectObject(G.mem, prev);
+                G.n_phits = ps.n_hits;
+                G.pkey = key;
             }
-            GdiFlush();
-            SelectObject(G.mem, prev);
-            G.n_phits = ps.n_hits;
             G.panel_h = total;
             maxs = total - h;
             if (G.scroll > maxs) G.scroll = maxs;
             if (G.scroll < 0) G.scroll = 0;
             for (y = 0; y < h; y++)
                 memcpy((uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4, (uint8_t *)G.pbits + ((size_t)(y + G.scroll) * EB_PANEL_W) * 4, (size_t)EB_PANEL_W * 4);
+            if (ps.growing && (pcv = eb_cv_attach(w, h, (uint8_t *)G.bits, &G.text.ops)) != NULL) {
+                eb_panel_grow_mask(pcv, &ps, EB_VIEW_W, -G.scroll, total);
+                eb_cv_free(pcv);
+            }
         }
     }
     if (G.egg_t0 > 0 && G.panel == EB_PANEL_ABOUT)
@@ -642,21 +691,29 @@ static void render(void)
         build_panel_state(&ps, h, EB_PANEL_TIMER);
         total = eb_panel_height(&G.text.ops, &ps);
         if (total > 0 && !make_panel_dib(&G.ldib, &G.lbits, &G.ldib_h, total) && !make_fdib(fw, h)) {
-            HGDIOBJ prev = SelectObject(G.mem, G.ldib);
-            pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.lbits, &G.text.ops);
-            if (pcv) {
-                eb_panel_draw(pcv, &ps);
-                eb_cv_free(pcv);
+            uint64_t key = panel_key(&ps, G.ldib, total);
+            if (key != G.lkey) {
+                HGDIOBJ prev = SelectObject(G.mem, G.ldib);
+                pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.lbits, &G.text.ops);
+                if (pcv) {
+                    eb_panel_draw(pcv, &ps);
+                    eb_cv_free(pcv);
+                }
+                GdiFlush();
+                SelectObject(G.mem, prev);
+                G.n_lhits = ps.n_hits;
+                G.lkey = key;
             }
-            GdiFlush();
-            SelectObject(G.mem, prev);
-            G.n_lhits = ps.n_hits;
             G.lpanel_h = total;
             if (G.lscroll > total - h) G.lscroll = total - h;
             if (G.lscroll < 0) G.lscroll = 0;
             for (y = 0; y < h; y++) {
                 memcpy((uint8_t *)G.fbits + (size_t)y * fw * 4, (uint8_t *)G.lbits + (size_t)(y + G.lscroll) * EB_PANEL_W * 4, (size_t)EB_PANEL_W * 4);
                 memcpy((uint8_t *)G.fbits + ((size_t)y * fw + EB_PANEL_W) * 4, (uint8_t *)G.bits + (size_t)y * G.cw * 4, (size_t)G.cw * 4);
+            }
+            if (ps.growing && (pcv = eb_cv_attach(fw, h, (uint8_t *)G.fbits, &G.text.ops)) != NULL) {
+                eb_panel_grow_mask(pcv, &ps, 0, -G.lscroll, total);
+                eb_cv_free(pcv);
             }
         }
     }
@@ -1460,6 +1517,7 @@ static void on_mousemove(HWND h, LPARAM l)
 {
     int lx, ly;
     to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
+    int entered = !G.mouse_in;
     G.mouse_x = lx; G.mouse_y = ly;
     if (!G.mouse_in) {
         TRACKMOUSEEVENT t;
@@ -1472,7 +1530,14 @@ static void on_mousemove(HWND h, LPARAM l)
         drag_to(lx, ly);
     if (G.drag_slider >= 0)
         slider_set(G.drag_slider, (lx - EB_VIEW_W - G.slider_x0) / 170.0);
-    redraw();
+    {   /* a redraw costs 10 to 40 ms: only when something changed under the pointer (the control, and with it the tooltip) or while dragging */
+        int k = lphit_at(lx, ly) >= 0 ? 3000 + lphit_at(lx, ly) : (phit_at(lx, ly) >= 0 ? 2000 + phit_at(lx, ly) : hit_at(lx, ly));
+        int dragging = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
+        if (dragging || entered || k != G.hover_key) {
+            G.hover_key = k;
+            redraw();
+        }
+    }
 }
 
 static void end_drag(void)
@@ -1879,7 +1944,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     sync_smtc();
     eb_audio_set_pause_on_change(G.audio, G.prefs.pause_dev);
     eb_duck_enable(G.app.duck);
-    eb_pomo_sound_init();
+    eb_pomo_sound_init(G.audio);
     eb_duck_start();
     G.last_tick = now_s();
     G.cfg_t = G.last_tick;

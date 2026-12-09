@@ -2,27 +2,26 @@
 #define COBJMACROS
 #include <windows.h>
 #include <shobjidl.h>
-#include <mmsystem.h>
 #include "pomo_win.h"
 
 /* ---- sounds ---- */
 #define REPEAT_CAP_MS 60000                         /* a repeating sound stops by itself after a minute, in case you are away */
-static uint8_t wav[3][44 + EB_SND_MAX_SAMPLES * 2];
-static size_t wav_len[3];
+/* The sounds go through EarBear's own audio stream (mixed in audio.c): no second device is opened, so the noise does not glitch when one starts. */
+static eb_audio *audio;
 static ULONGLONG loop_since;
 
-void eb_pomo_sound_init(void)
-{
-    int k;
-    for (k = EB_SND_DING; k <= EB_SND_PLIP; k++)
-        wav_len[k] = eb_pomo_sound_wav(k, wav[k], sizeof wav[k]);
-}
+void eb_pomo_sound_init(eb_audio *a) { audio = a; }
 
 void eb_pomo_sound_play(int sound, int loop)
 {
-    if (sound < EB_SND_DING || sound > EB_SND_PLIP || wav_len[sound] == 0)
+    static int16_t pcm[EB_SND_MAX_SAMPLES];
+    size_t n;
+    if (sound < EB_SND_DING || sound > EB_SND_PLIP)
         return;
-    PlaySoundW((LPCWSTR)wav[sound], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | (loop ? SND_LOOP : 0));
+    n = eb_pomo_sound_render(sound, pcm, EB_SND_MAX_SAMPLES);
+    if (n == 0)
+        return;
+    eb_audio_play_shot(audio, pcm, n, EB_SND_RATE, loop);
     loop_since = loop ? GetTickCount64() : 0;
 }
 
@@ -30,7 +29,7 @@ void eb_pomo_sound_stop(void)
 {
     if (!loop_since)
         return;
-    PlaySoundW(NULL, NULL, 0);
+    eb_audio_stop_shot(audio);
     loop_since = 0;
 }
 

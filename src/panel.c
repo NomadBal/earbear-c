@@ -731,21 +731,34 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     vk_frame_bt(&c, (st->kind == EB_PANEL_TIMER ? EB_PANEL_MARGIN + EB_PANEL_W - 4 : 4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
     layout(&c, st);
     vk_ripples(&c, st->fx, st->n_fx, 0, 0);
-    if (st->growing) {                  /* the whole panel, controls included, is shown at once through a window that grows from the button */
-        const double pw = EB_PANEL_W, lft = st->kind == EB_PANEL_TIMER, t0 = st->grow_oy - 15, t1 = EB_PANEL_MARGIN, b0 = st->grow_oy + 15,
-                     b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0),
-                     l0 = lft ? pw - 34 : 4, r0 = lft ? pw - 4 : 34, l1 = lft ? EB_PANEL_MARGIN : 4, r1 = lft ? pw - 4 : pw - EB_PANEL_MARGIN;
-        int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
-        if (x0 < 0) x0 = 0;
-        if (y0 < 0) y0 = 0;
-        if (x1 > (int)pw - 1) x1 = (int)pw - 1;
-        if (y1 > total - 1) y1 = total - 1;
-        if (y0 > 0) eb_cv_rect(cv, 0, 0, (int)pw - 1, y0 - 1, th->bg, th->bg);
-        if (y1 < total - 1) eb_cv_rect(cv, 0, y1 + 1, (int)pw - 1, total - 1, th->bg, th->bg);
-        if (x0 > 0) eb_cv_rect(cv, 0, y0, x0 - 1, y1, th->bg, th->bg);
-        if (x1 < (int)pw - 1) eb_cv_rect(cv, x1 + 1, y0, (int)pw - 1, y1, th->bg, th->bg);
-    }
     st->n_hits = eb_vk.n;
     eb_vk.hits = NULL;
     return total;
+}
+
+/* The opening animation: the finished panel is shown through a window that grows from its button. It is applied on the picture the user sees
+ * (ox, oy: where the panel's top left corner is on that picture), so the panel itself is drawn once and not on every frame. */
+void eb_panel_grow_mask(eb_canvas *cv, const eb_panel_state *st, int ox, int oy, int total)
+{
+    const eb_theme *th = st->th;
+    const double pw = EB_PANEL_W, lft = st->kind == EB_PANEL_TIMER, t0 = st->grow_oy - 15, t1 = EB_PANEL_MARGIN, b0 = st->grow_oy + 15,
+                 b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0),
+                 l0 = lft ? pw - 34 : 4, r0 = lft ? pw - 4 : 34, l1 = lft ? EB_PANEL_MARGIN : 4, r1 = lft ? pw - 4 : pw - EB_PANEL_MARGIN;
+    int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
+    int rects[4][4], n = 0, i;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)pw - 1) x1 = (int)pw - 1;
+    if (y1 > total - 1) y1 = total - 1;
+    if (y0 > 0) { rects[n][0] = 0; rects[n][1] = 0; rects[n][2] = (int)pw - 1; rects[n][3] = y0 - 1; n++; }
+    if (y1 < total - 1) { rects[n][0] = 0; rects[n][1] = y1 + 1; rects[n][2] = (int)pw - 1; rects[n][3] = total - 1; n++; }
+    if (x0 > 0) { rects[n][0] = 0; rects[n][1] = y0; rects[n][2] = x0 - 1; rects[n][3] = y1; n++; }
+    if (x1 < (int)pw - 1) { rects[n][0] = x1 + 1; rects[n][1] = y0; rects[n][2] = (int)pw - 1; rects[n][3] = y1; n++; }
+    for (i = 0; i < n; i++) {
+        int ya = rects[i][1] + oy, yb = rects[i][3] + oy;
+        if (ya < 0) ya = 0;
+        if (yb > cv->h - 1) yb = cv->h - 1;
+        if (ya <= yb)
+            eb_cv_rect(cv, rects[i][0] + ox, ya, rects[i][2] + ox, yb, th->bg, th->bg);
+    }
 }

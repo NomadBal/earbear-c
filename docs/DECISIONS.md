@@ -148,3 +148,7 @@ Taken by Andrea on 2026-12-04, except where marked open.
 45. b2: the toolbar is mirrored around Play (timer, reset, down | up, compact, extended options). The "slowly move the bands" button is removed; the Animation section of the extended panel
     already had its switch. Animation depth halved (Light 4, Deep 12). The Settings switch for the timer is removed (decision 44 had it): the tick box in the panel is the only off switch.
     The window scale is width/(canvas + left panel); before, it ignored the left panel, so closing the panel grew the window.
+46. b3 speed: panel pictures are cached under a hash of everything they show (panel_key in main.c); the opening animation is a mask applied to the visible picture
+    (eb_panel_grow_mask), not part of the panel draw; eb_gfx_frame and eb_gfx_lcd keep the last 24 pictures; mouse moves redraw only on a change of hovered control. Consequence:
+    the tooltip appears where the pointer entered the control and no longer follows it. Timer sounds go through the audio stream (eb_audio_play_shot): they need the stream open,
+    so with no output device there is no sound (the bubble still shows).

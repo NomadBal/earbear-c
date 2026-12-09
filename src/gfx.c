@@ -171,7 +171,7 @@ eb_img *eb_gfx_ripple(int w, int h, int grow, double bt, const uint8_t col[3], d
     return im;
 }
 
-eb_img *eb_gfx_frame(int w, int h, double r, double bt, const uint8_t line[3], const uint8_t top[3], const uint8_t body[3], int header_h)
+static eb_img *frame_raw(int w, int h, double r, double bt, const uint8_t line[3], const uint8_t top[3], const uint8_t body[3], int header_h)
 {
     eb_img *im = img_new(w, h);
     int x, y, k;
@@ -456,6 +456,9 @@ eb_img *eb_gfx_dial(int d, double thick, double frac, const uint8_t track[3], co
         for (x = 0; x < d; x++) {
             int nt = 0, nf = 0;
             uint8_t *p = im->px + ((size_t)y * d + x) * 4;
+            double cd = hypot(x + 0.5 - c, y + 0.5 - c);
+            if (cd > ro + 1.0 || cd < ri - 1.0)
+                continue;                                   /* well off the ring: nothing to sample */
             for (sy = 0; sy < ss; sy++) {
                 for (sx = 0; sx < ss; sx++) {
                     double dx = x + (sx + 0.5) / ss - c, dy = y + (sy + 0.5) / ss - c, rr = hypot(dx, dy), a;
@@ -561,7 +564,7 @@ static void lcd_glyph(eb_img *dst, int x0, char ch, int h, const uint8_t lit[3],
     }
 }
 
-eb_img *eb_gfx_lcd(const char *text, int h, const uint8_t lit[3], const uint8_t ghost[3])
+static eb_img *lcd_raw(const char *text, int h, const uint8_t lit[3], const uint8_t ghost[3])
 {
     int gap, total = 0, i, n, x0 = 0;
     eb_img *im;
@@ -625,5 +628,85 @@ eb_img *eb_gfx_squash(int d, const eb_layer *layers, int n, double p0, double t)
             put_px(im, x, y, c[0], c[1], c[2], acc / (ss * ss));
         }
     }
+    return im;
+}
+
+
+/* ---- a small memory of finished pictures ----
+ * The window is redrawn often and most of it is the same frames and the same digits as the last time; drawing them is the slow part.
+ * The memory keeps the last few pictures, keyed by every parameter, and hands out a copy (callers free what they get). */
+#define MEMO_N 24
+typedef struct { unsigned char key[48]; int klen; eb_img *im; unsigned tick; } memo_slot;
+static memo_slot memo[MEMO_N];
+static unsigned memo_clock;
+
+static eb_img *memo_get(const unsigned char *key, int klen)
+{
+    int i;
+    for (i = 0; i < MEMO_N; i++)
+        if (memo[i].im && memo[i].klen == klen && !memcmp(memo[i].key, key, (size_t)klen)) {
+            eb_img *c = img_new(memo[i].im->w, memo[i].im->h);
+            if (!c)
+                return NULL;
+            memcpy(c->px, memo[i].im->px, (size_t)c->w * (size_t)c->h * 4);
+            memo[i].tick = ++memo_clock;
+            return c;
+        }
+    return NULL;
+}
+
+static void memo_put(const unsigned char *key, int klen, const eb_img *im)
+{
+    int i, old = 0;
+    eb_img *c;
+    if (!im || klen > (int)sizeof memo[0].key || (size_t)im->w * (size_t)im->h > 1200000)
+        return;
+    c = img_new(im->w, im->h);
+    if (!c)
+        return;
+    memcpy(c->px, im->px, (size_t)c->w * (size_t)c->h * 4);
+    for (i = 1; i < MEMO_N; i++)
+        if (!memo[i].im || (memo[old].im && memo[i].tick < memo[old].tick))
+            old = i;
+    if (memo[old].im)
+        eb_img_free(memo[old].im);
+    memcpy(memo[old].key, key, (size_t)klen);
+    memo[old].klen = klen;
+    memo[old].im = c;
+    memo[old].tick = ++memo_clock;
+}
+
+eb_img *eb_gfx_frame(int w, int h, double r, double bt, const uint8_t line[3], const uint8_t top[3], const uint8_t body[3], int header_h)
+{
+    unsigned char k[48];
+    eb_img *im;
+    float rf = (float)r, bf = (float)bt;
+    memset(k, 0, sizeof k);
+    k[0] = 'F';
+    memcpy(k + 1, &w, 4); memcpy(k + 5, &h, 4); memcpy(k + 9, &rf, 4); memcpy(k + 13, &bf, 4); memcpy(k + 17, &header_h, 4);
+    memcpy(k + 21, line, 3); memcpy(k + 24, top, 3); memcpy(k + 27, body, 3);
+    if ((im = memo_get(k, 30)) != NULL)
+        return im;
+    im = frame_raw(w, h, r, bt, line, top, body, header_h);
+    memo_put(k, 30, im);
+    return im;
+}
+
+eb_img *eb_gfx_lcd(const char *text, int h, const uint8_t lit[3], const uint8_t ghost[3])
+{
+    unsigned char k[48];
+    eb_img *im;
+    size_t n = text ? strlen(text) : 0;
+    if (n > 20)
+        return lcd_raw(text, h, lit, ghost);               /* never the case in the program; not worth remembering */
+    memset(k, 0, sizeof k);
+    k[0] = 'L';
+    memcpy(k + 1, &h, 4); memcpy(k + 5, lit, 3); memcpy(k + 8, ghost, 3);
+    if (text)
+        memcpy(k + 11, text, n);
+    if ((im = memo_get(k, 32)) != NULL)
+        return im;
+    im = lcd_raw(text, h, lit, ghost);
+    memo_put(k, 32, im);
     return im;
 }

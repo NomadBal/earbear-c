@@ -87,6 +87,8 @@ void eb_panel_timer_view(const eb_pomo *p, eb_timer_view *tv);
 int eb_panel_height(const eb_text_ops *text, const eb_panel_state *st);
 /* Draws the panel on cv (EB_PANEL_W wide, eb_panel_height() tall) and records the hits in st->hits (panel coordinates). */
 int eb_panel_draw(eb_canvas *cv, eb_panel_state *st);
+/* Applies the opening animation (st->growing, grow_e) over a picture that shows the panel at (ox, oy); total is the panel's height. */
+void eb_panel_grow_mask(eb_canvas *cv, const eb_panel_state *st, int ox, int oy, int total);
 
 /* Slider range: value at position t (0..1) and back. */
 double eb_slider_value(int id, double t);
