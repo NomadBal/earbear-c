@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include "app.h"
+#include "pomo.h"
 
 typedef struct {
     int light;                      /* 0 dark, 1 light: the theme in use (set from theme_mode and the Windows setting) */
@@ -22,6 +23,7 @@ typedef struct {
     int hotkey;                     /* 0 none, 1 N, 2 P, 3 Space: Ctrl+Alt+<key> */
     int export_min;                 /* 5, 10 or 30 */
     int win_x, win_y, has_pos;      /* last window position */
+    eb_pomo pomo;                   /* the Pomodoro timer: its settings and its running state */
 } eb_prefs;
 
 void eb_prefs_default(eb_prefs *p);

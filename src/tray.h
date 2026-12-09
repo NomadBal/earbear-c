@@ -11,6 +11,7 @@ enum { EB_CMD_OPEN = 1001, EB_CMD_PLAY = 1002, EB_CMD_PAUSE = 1003, EB_CMD_QUIT 
 int eb_tray_add(HWND hwnd, HICON icon, const wchar_t *tip);       /* 0 on success */
 void eb_tray_remove(HWND hwnd);
 int eb_tray_present(void);
+void eb_tray_balloon(HWND hwnd, const wchar_t *title, const wchar_t *info);       /* a notification bubble; does nothing without a tray icon */
 /* Shows the menu at the cursor and returns the chosen EB_CMD_* (0 = none). */
 int eb_tray_menu(HWND hwnd, int playing);
 

@@ -6,6 +6,22 @@ static int present;
 
 int eb_tray_present(void) { return present; }
 
+void eb_tray_balloon(HWND hwnd, const wchar_t *title, const wchar_t *info)
+{
+    NOTIFYICONDATAW n;
+    if (!present)
+        return;
+    ZeroMemory(&n, sizeof n);
+    n.cbSize = sizeof n;
+    n.hWnd = hwnd;
+    n.uID = 1;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
+    lstrcpynW(n.szInfoTitle, title, ARRAYSIZE(n.szInfoTitle));
+    lstrcpynW(n.szInfo, info, ARRAYSIZE(n.szInfo));
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+
 int eb_tray_add(HWND hwnd, HICON icon, const wchar_t *tip)
 {
     NOTIFYICONDATAW n;

@@ -406,6 +406,15 @@ eb_img *eb_gfx_icon(const char *kind, int d, uint8_t r, uint8_t g, uint8_t b)
     } else if (!strcmp(kind, "chev_d")) {
         m_cap(&k, .26, .38, .5, .62, .11);
         m_cap(&k, .5, .62, .74, .38, .11);
+    } else if (!strcmp(kind, "timer")) {          /* a stopwatch: ring, button on top, hand */
+        m_ring(&k, .5, .57, .3, .1, 0, 360);
+        m_cap(&k, .4, .1, .6, .1, .09);
+        m_cap(&k, .5, .57, .5, .37, .09);
+        m_cap(&k, .5, .57, .62, .63, .09);
+    } else if (!strcmp(kind, "skip")) {           /* next phase: a triangle and a bar */
+        double p[2] = {.26, .22}, q[2] = {.26, .78}, s[2] = {.68, .5};
+        m_tri(&k, p, q, s);
+        m_cap(&k, .76, .22, .76, .78, .11);
     } else if (!strcmp(kind, "check")) {
         m_cap(&k, .22, .52, .42, .72, .14);
         m_cap(&k, .42, .72, .8, .3, .14);
@@ -430,6 +439,45 @@ eb_img *eb_gfx_icon(const char *kind, int d, uint8_t r, uint8_t g, uint8_t b)
         }
     }
     free(k.m);
+    return im;
+}
+
+/* ---- progress dial ---- */
+eb_img *eb_gfx_dial(int d, double thick, double frac, const uint8_t track[3], const uint8_t fill[3])
+{
+    const int ss = 4;
+    eb_img *im = img_new(d, d);
+    int x, y, sx, sy;
+    double c = d / 2.0, ro = d / 2.0 - 0.5, ri = ro - thick;
+    if (!im)
+        return NULL;
+    frac = frac != frac ? 0.0 : (frac < 0.0 ? 0.0 : (frac > 1.0 ? 1.0 : frac));
+    for (y = 0; y < d; y++) {
+        for (x = 0; x < d; x++) {
+            int nt = 0, nf = 0;
+            uint8_t *p = im->px + ((size_t)y * d + x) * 4;
+            for (sy = 0; sy < ss; sy++) {
+                for (sx = 0; sx < ss; sx++) {
+                    double dx = x + (sx + 0.5) / ss - c, dy = y + (sy + 0.5) / ss - c, rr = hypot(dx, dy), a;
+                    if (rr > ro || rr < ri)
+                        continue;
+                    a = atan2(dx, -dy);                     /* 0 at 12 o'clock, growing clockwise */
+                    if (a < 0.0)
+                        a += 2.0 * M_PI;
+                    if (a / (2.0 * M_PI) < frac)
+                        nf++;
+                    else
+                        nt++;
+                }
+            }
+            if (nf + nt > 0) {
+                p[0] = (uint8_t)((fill[0] * nf + track[0] * nt) / (nf + nt));
+                p[1] = (uint8_t)((fill[1] * nf + track[1] * nt) / (nf + nt));
+                p[2] = (uint8_t)((fill[2] * nf + track[2] * nt) / (nf + nt));
+                p[3] = (uint8_t)((nf + nt) * 255 / (ss * ss));
+            }
+        }
+    }
     return im;
 }
 

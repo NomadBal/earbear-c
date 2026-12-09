@@ -140,3 +140,8 @@ Taken by Andrea on 2026-12-04, except where marked open.
     Internal ids that only the program itself produces (option and slider ids) are not bounds-checked on purpose: that would be code for a case that cannot happen.
 43. b13 cleanup: the 370-line window procedure is now one small function per message; the media-button debounce (media session, hotkey, WM_APPCOMMAND) is one function; removed the
     unused fields trim_dirty, squash, export_pct and EB_VOL_X0/X1. audio.c is left as it is: it cannot be tested without a sound card and works on Andrea's PC.
+44. 0.2 merges TimerBear's functions (not its program). cycle.c and pomo_sound.c are the TimerBear code with eb_ names; pomo.c is the state inside EarBear (feature switch, tick box,
+    presets, settings keys pomo_*); pomo_win.c has the Windows side (PlaySound from memory, taskbar progress). The timer panel is the mirror of the advanced panel: it opens on the
+    left, the window grows to the left (and goes back to where it was; the screen edge can stop it). The panel is drawn on its own and joined to the canvas, so the right-hand code
+    is untouched. The timer state lives in the settings struct and is saved with it, but a running timer does not survive a restart (it starts stopped on the saved durations).
+    Choices made without asking: overwriting a timer preset asks inside the window; Shift on a stepper moves by 5; the compact view shows the timer only once it has been started.

@@ -39,9 +39,13 @@ typedef struct { uint8_t chip[3], line[3], acc[3]; } eb_chip_pal;
  * Same as chip_arr. */
 eb_img *eb_gfx_chip(int w, int h, double r, double bt, int sel, const uint8_t *color, const uint8_t (*rainbow)[3], const eb_chip_pal *pal);
 
-/* Vector icon (4x4 supersampling): play stop pause reset down up wave tune mini gear power back chev_r chev_d check.
+/* Vector icon (4x4 supersampling): play stop pause reset down up wave tune mini gear power back chev_r chev_d check timer skip.
  * Returns NULL for an unknown name. Same as icon_arr. */
 eb_img *eb_gfx_icon(const char *kind, int d, uint8_t r, uint8_t g, uint8_t b);
+
+/* Progress dial for the Pomodoro timer: a ring `thick` px wide filling a d x d image; the whole ring is drawn in `track`, and the part
+ * from 12 o'clock clockwise for frac (0..1, NaN = 0) in `fill`. 4x4 supersampling. */
+eb_img *eb_gfx_dial(int d, double thick, double frac, const uint8_t track[3], const uint8_t fill[3]);
 
 /* Row of seven-segment glyphs (digits and colon), height h. Same as lcd_arr. */
 eb_img *eb_gfx_lcd(const char *text, int h, const uint8_t lit[3], const uint8_t ghost[3]);

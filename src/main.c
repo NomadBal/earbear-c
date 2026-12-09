@@ -22,6 +22,7 @@
 #include "settings.h"
 #include "smtc.h"
 #include "duck.h"
+#include "pomo_win.h"
 #include "tray.h"
 #include "view.h"
 #include "win_text.h"
@@ -75,6 +76,22 @@ typedef struct {
     int panel, scroll, log_scroll, edit_kind;       /* EB_PANEL_*, scroll in px, first changelog line, 0 sleep clock / 1 cue clock */
     unsigned open;
     int advx, panel_h, drag_slider, slider_x0;
+    /* the timer panel (left): its own picture, hits and scroll; while it is open the window is 440 px wider on the left */
+    int left, lscroll, lpanel_h, left_shift;         /* left_shift: how far the window really moved when the panel opened (the screen edge can stop it) */
+    eb_hit lhits[300];
+    int n_lhits;
+    HBITMAP ldib;
+    void *lbits;
+    int ldib_h;
+    HBITMAP fdib, old_bmp2;                 /* the finished picture (left panel + canvas) while the left panel is open */
+    void *fbits;
+    int fdib_w, fdib_h;
+    HDC mem2;
+    double lgrow_t0;
+    int edit_field;                         /* edit_kind 2: which timer number the box types */
+    int dlg_kind;                           /* the question inside the window: 0 delete a user preset, 1 overwrite a timer preset */
+    int pomo_sec;                           /* the second the timer showed last, to redraw once a second */
+    char pomo_clock[16];
     eb_hit phits[400];
     int n_phits;
     HBITMAP pdib;
@@ -95,6 +112,9 @@ typedef struct {
 } state;
 
 static state G;
+
+static int lw(void) { return G.left && !G.mini ? EB_PANEL_W : 0; }           /* width of the timer panel while it is open */
+static int tw(void) { return G.cw + lw(); }                                   /* width of everything in the window */
 
 static double spring(double t);
 static void redraw(void);
@@ -218,6 +238,19 @@ static int hit_at(int x, int y)
     return -1;
 }
 
+static int lphit_at(int x, int y)      /* the timer panel: x is negative over it (logical coordinates); returns an index in lhits or -1 */
+{
+    int i, px, py;
+    if (!lw() || x >= 0)
+        return -1;
+    px = x + lw();
+    py = y + G.lscroll;
+    for (i = G.n_lhits - 1; i >= 0; i--)
+        if (px >= G.lhits[i].x0 && px <= G.lhits[i].x1 && py >= G.lhits[i].y0 && py <= G.lhits[i].y1)
+            return i;
+    return -1;
+}
+
 static int phit_at(int x, int y)       /* x, y in window coordinates; returns an index in phits or -1 */
 {
     int i, px, py;
@@ -263,9 +296,21 @@ static void build_state(eb_view_state *st)
     st->about = G.panel == EB_PANEL_ABOUT;
     st->ext = G.panel == EB_PANEL_EXT;
     if (G.dlg_user >= 0) {
-        st->dlg_title = "DELETE PRESET";
+        st->dlg_title = G.dlg_kind ? "OVERWRITE PRESET" : "DELETE PRESET";
         st->dlg_text = G.dlg_text;
-        st->dlg_yes = "Delete";
+        st->dlg_yes = G.dlg_kind ? "Overwrite" : "Delete";
+    }
+    {   /* the Pomodoro timer: the button, and the references in the compact view (only once it has been started) */
+        const eb_pomo *pm = &G.prefs.pomo;
+        st->pomo_feature = pm->feature;
+        st->timer_open = G.left;
+        st->pomo_refs = eb_pomo_active(pm) && (pm->cy.running || pm->cy.index > 0 || eb_cycle_progress_permille(&pm->cy) > 0);
+        st->pomo_numbers = pm->show_numbers;
+        st->pomo_running = pm->cy.running;
+        st->pomo_permille = eb_cycle_progress_permille(&pm->cy);
+        st->pomo_phase = eb_pomo_phase_name(eb_cycle_cur_phase(&pm->cy));
+        eb_pomo_clock(pm, G.pomo_clock, sizeof G.pomo_clock);
+        snprintf(st->pomo_clock, sizeof st->pomo_clock, "%s", G.pomo_clock);
     }
     if (G.msg_buf[0] && now < G.msg_until) {
         st->msg = G.msg_buf;
@@ -284,31 +329,45 @@ static void build_state(eb_view_state *st)
     }
 }
 
-static void fit_window(void)
+/* Fits the window to the picture. dx moves the left edge: the timer panel opens and closes on the left, so the player stays where it was. */
+static int fit_window(int dx)
 {
-    RECT r;
-    int w, h;
+    RECT r, wr;
+    int w, h, x;
     DWORD style = (DWORD)GetWindowLongPtrW(G.hwnd, GWL_STYLE), ex = (DWORD)GetWindowLongPtrW(G.hwnd, GWL_EXSTYLE);
     if (IsIconic(G.hwnd) || IsZoomed(G.hwnd))
-        return;
+        return 0;
     r.left = 0; r.top = 0;
-    r.right = (int)(G.cw * G.scale + 0.5);
+    r.right = (int)(tw() * G.scale + 0.5);
     r.bottom = (int)(G.ch * G.scale + 0.5);
     AdjustWindowRectEx(&r, style, FALSE, ex);
     w = r.right - r.left;
     h = r.bottom - r.top;
+    GetWindowRect(G.hwnd, &wr);
+    x = wr.left + dx;
+    if (dx) {                                                   /* keep the window on the screen */
+        MONITORINFO mi;
+        mi.cbSize = sizeof mi;
+        if (GetMonitorInfoW(MonitorFromWindow(G.hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+            if (x < mi.rcWork.left) x = mi.rcWork.left;
+        }
+    }
     G.resizing_self = 1;
-    SetWindowPos(G.hwnd, NULL, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(G.hwnd, NULL, x, wr.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     G.resizing_self = 0;
+    return x - wr.left;                                         /* how far the left edge really moved */
 }
 
-static void build_panel_state(eb_panel_state *ps, int main_h)
+static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
 {
     const eb_app *a = &G.app;
     const eb_prefs *p = &G.prefs;
     memset(ps, 0, sizeof *ps);
     ps->th = theme();
-    ps->kind = G.panel;
+    ps->kind = kind;
+    eb_panel_timer_view(&p->pomo, &ps->tm);
+    ps->pomo_feature = p->pomo.feature;
     ps->open = G.open;
     ps->advx = G.advx;
     ps->main_h = main_h;
@@ -333,18 +392,21 @@ static void build_panel_state(eb_panel_state *ps, int main_h)
         int i, n = 0;
         double now = now_s();
         for (i = 0; i < G.n_fx; i++)
-            if (G.fx[i].panel) {
+            if (G.fx[i].panel == (kind == EB_PANEL_TIMER ? 2 : 1)) {
                 pfx[n].x0 = G.fx[i].r.x0; pfx[n].y0 = G.fx[i].r.y0; pfx[n].x1 = G.fx[i].r.x1; pfx[n].y1 = G.fx[i].r.y1;
                 pfx[n].step = (int)((now - G.fx[i].t0) / 0.3 * 6);
                 n++;
             }
         ps->fx = pfx; ps->n_fx = n;
-        if (G.grow_t0 > 0) {
-            ps->growing = 1;
-            ps->grow_e = spring(now - G.grow_t0);
-            ps->grow_oy = G.grow_oy;
+        {
+            double g0 = kind == EB_PANEL_TIMER ? G.lgrow_t0 : G.grow_t0;
+            if (g0 > 0) {
+                ps->growing = 1;
+                ps->grow_e = spring(now - g0);
+                ps->grow_oy = kind == EB_PANEL_TIMER ? 340 : G.grow_oy;
+            }
         }
-        {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
+        if (kind != EB_PANEL_TIMER) {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
             static unsigned char blank[EB_LOGO_SIZE * EB_LOGO_SIZE * 4];
             ps->egg = G.egg_t0 > 0 ? blank : NULL;
             G.egg_hole = G.egg_t0 > 0;
@@ -352,8 +414,8 @@ static void build_panel_state(eb_panel_state *ps, int main_h)
     }
     ps->log_text = G.log_text;
     ps->log_scroll = G.log_scroll;
-    ps->hits = G.phits;
-    ps->max_hits = 400;
+    ps->hits = kind == EB_PANEL_TIMER ? G.lhits : G.phits;
+    ps->max_hits = kind == EB_PANEL_TIMER ? 300 : 400;
 }
 
 static void fill_about(void)
@@ -370,30 +432,62 @@ static void fill_about(void)
     snprintf(G.about[3], sizeof G.about[3], "Data: %s", dir8);
 }
 
-static int make_pdib(int h)
+/* a panel picture (440 px wide, h tall) in *dib; recreated only when the height changes */
+static int make_panel_dib(HBITMAP *dib, void **bits, int *cur_h, int h)
 {
     BITMAPINFO bi;
-    if (G.pdib && G.pdib_h == h)
+    if (*dib && *cur_h == h)
         return 0;
-    if (G.pdib)
-        DeleteObject(G.pdib);
-    G.pdib = NULL; G.pbits = NULL;
+    if (*dib)
+        DeleteObject(*dib);
+    *dib = NULL; *bits = NULL;
     ZeroMemory(&bi, sizeof bi);
     bi.bmiHeader.biSize = sizeof bi.bmiHeader;
     bi.bmiHeader.biWidth = EB_PANEL_W;
     bi.bmiHeader.biHeight = -h;
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
-    G.pdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.pbits, NULL, 0);
-    G.pdib_h = h;
-    return G.pdib && G.pbits ? 0 : 1;
+    *dib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, bits, NULL, 0);
+    *cur_h = h;
+    return *dib && *bits ? 0 : 1;
+}
+
+static int make_pdib(int h) { return make_panel_dib(&G.pdib, &G.pbits, &G.pdib_h, h); }
+
+/* the finished picture while the left panel is open: w x h, in its own device context */
+static int make_fdib(int w, int h)
+{
+    BITMAPINFO bi;
+    if (G.fdib && G.fdib_w == w && G.fdib_h == h)
+        return 0;
+    if (G.fdib) {
+        SelectObject(G.mem2, G.old_bmp2);
+        DeleteObject(G.fdib);
+    }
+    G.fdib = NULL; G.fbits = NULL;
+    if (!G.mem2)
+        G.mem2 = CreateCompatibleDC(G.mem);
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    G.fdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.fbits, NULL, 0);
+    if (!G.fdib || !G.fbits || !G.mem2) {
+        G.fdib = NULL;
+        return 1;
+    }
+    G.old_bmp2 = (HBITMAP)SelectObject(G.mem2, G.fdib);
+    G.fdib_w = w; G.fdib_h = h;
+    return 0;
 }
 
 /* ---- animations: one 16 ms timer runs while anything moves ---- */
 static int anim_busy(void)
 {
     int i;
-    if (G.n_fx || G.grow_t0 > 0 || G.egg_t0 > 0)
+    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0)
         return 1;
     for (i = 0; i <= EB_BANDS; i++)
         if (G.sqv[i] > 0.0)
@@ -477,11 +571,13 @@ static void anim_step(void)
     G.n_fx = k;
     if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
         G.grow_t0 = 0;
+    if (G.lgrow_t0 > 0 && now - G.lgrow_t0 >= GROW_SECS)
+        G.lgrow_t0 = 0;
     if (G.egg_t0 > 0) {
         if (now - G.egg_t0 >= EB_EGG_SECS) { G.egg_t0 = 0; G.egg_hole = 0; G.need_render = 1; }       /* the plain logo is drawn again */
         else eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, now - G.egg_t0);
     }
-    if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && !G.need_render && egg_fast()) {
+    if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && G.lgrow_t0 <= 0 && !G.need_render && egg_fast()) {
         InvalidateRect(G.hwnd, NULL, FALSE);
     } else {
         redraw();
@@ -507,7 +603,7 @@ static void render(void)
         if (make_canvas(w, h))
             return;
         if (old && G.hwnd)
-            fit_window();
+            fit_window(0);
     }
     cv = eb_cv_attach(w, h, (uint8_t *)G.bits, &G.text.ops);
     if (!cv)
@@ -519,7 +615,7 @@ static void render(void)
         eb_panel_state ps;
         eb_canvas *pcv;
         int total, y, maxs;
-        build_panel_state(&ps, h);
+        build_panel_state(&ps, h, G.panel);
         total = eb_panel_height(&G.text.ops, &ps);
         if (total > 0 && !make_pdib(total)) {
             HGDIOBJ prev = SelectObject(G.mem, G.pdib);       /* the text backend draws into the bitmap selected in the DC */
@@ -541,6 +637,31 @@ static void render(void)
     }
     if (G.egg_t0 > 0 && G.panel == EB_PANEL_ABOUT)
         egg_fast();                                       /* the panel was drawn without the bear: put the live frame in */
+    if (lw()) {                                           /* the timer panel, left of everything: drawn on its own, then joined to the canvas */
+        eb_panel_state ps;
+        eb_canvas *pcv;
+        int total, y, fw = G.cw + EB_PANEL_W;
+        build_panel_state(&ps, h, EB_PANEL_TIMER);
+        total = eb_panel_height(&G.text.ops, &ps);
+        if (total > 0 && !make_panel_dib(&G.ldib, &G.lbits, &G.ldib_h, total) && !make_fdib(fw, h)) {
+            HGDIOBJ prev = SelectObject(G.mem, G.ldib);
+            pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.lbits, &G.text.ops);
+            if (pcv) {
+                eb_panel_draw(pcv, &ps);
+                eb_cv_free(pcv);
+            }
+            GdiFlush();
+            SelectObject(G.mem, prev);
+            G.n_lhits = ps.n_hits;
+            G.lpanel_h = total;
+            if (G.lscroll > total - h) G.lscroll = total - h;
+            if (G.lscroll < 0) G.lscroll = 0;
+            for (y = 0; y < h; y++) {
+                memcpy((uint8_t *)G.fbits + (size_t)y * fw * 4, (uint8_t *)G.lbits + (size_t)(y + G.lscroll) * EB_PANEL_W * 4, (size_t)EB_PANEL_W * 4);
+                memcpy((uint8_t *)G.fbits + ((size_t)y * fw + EB_PANEL_W) * 4, (uint8_t *)G.bits + (size_t)y * G.cw * 4, (size_t)G.cw * 4);
+            }
+        }
+    }
     GdiFlush();
     G.need_render = 0;
 }
@@ -553,12 +674,16 @@ static void paint(HDC dc)
     if (!G.dib)
         return;
     GetClientRect(G.hwnd, &rc);
-    if (rc.right == G.cw && rc.bottom == G.ch) {
-        BitBlt(dc, 0, 0, G.cw, G.ch, G.mem, 0, 0, SRCCOPY);
-    } else {
-        SetStretchBltMode(dc, HALFTONE);
-        SetBrushOrgEx(dc, 0, 0, NULL);
-        StretchBlt(dc, 0, 0, rc.right, rc.bottom, G.mem, 0, 0, G.cw, G.ch, SRCCOPY);
+    {
+        HDC src = lw() && G.fdib ? G.mem2 : G.mem;                  /* with the left panel open the finished picture is the joined one */
+        int w = lw() && G.fdib ? G.cw + EB_PANEL_W : G.cw;
+        if (rc.right == w && rc.bottom == G.ch) {
+            BitBlt(dc, 0, 0, w, G.ch, src, 0, 0, SRCCOPY);
+        } else {
+            SetStretchBltMode(dc, HALFTONE);
+            SetBrushOrgEx(dc, 0, 0, NULL);
+            StretchBlt(dc, 0, 0, rc.right, rc.bottom, src, 0, 0, w, G.ch, SRCCOPY);
+        }
     }
 }
 
@@ -577,7 +702,7 @@ static void to_logical(int px, int py, int *lx, int *ly)
         *lx = px; *ly = py;
         return;
     }
-    *lx = (int)((double)px * G.cw / rc.right);
+    *lx = (int)((double)px * tw() / rc.right) - lw();          /* negative over the timer panel */
     *ly = (int)((double)py * G.ch / rc.bottom);
 }
 
@@ -745,8 +870,11 @@ static void end_edit(int commit)
     if (commit) {
         int m;
         WideCharToMultiByte(CP_UTF8, 0, t, -1, u, sizeof u, NULL, NULL);
-        m = eb_parse_minutes(u);
-        if (m < 1 && G.edit_kind == 1) {
+        m = G.edit_kind == 2 ? atoi(u) : eb_parse_minutes(u);
+        if (G.edit_kind == 2) {
+            if (m < 1) say("Type a whole number, 1 or more", 4, 1);
+            else { eb_pomo_set_field(&G.prefs.pomo, G.edit_field, m); save_settings(); }
+        } else if (m < 1 && G.edit_kind == 1) {
             say("Time not understood. Try 30, 1:30 or 2h", 5, 1);
         } else if (m < 1) {
             snprintf(G.msg_buf, sizeof G.msg_buf, "%s", EB_TIME_HELP);
@@ -784,7 +912,7 @@ static void start_edit(const eb_hit *hh)
     if (G.edit)
         return;
     GetClientRect(G.hwnd, &rc);
-    x = (int)(hh->x0 * G.scale); y = (int)(hh->y0 * G.scale);
+    x = (int)((hh->x0 + (G.edit_kind == 2 ? 0 : lw())) * G.scale); y = (int)(hh->y0 * G.scale);
     w = (int)((hh->x1 - hh->x0) * G.scale); h = (int)((hh->y1 - hh->y0) * G.scale);
     G.edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_CENTER | ES_AUTOHSCROLL, x, y, w, h, G.hwnd, NULL, G.inst, NULL);
     if (!G.edit)
@@ -794,11 +922,36 @@ static void start_edit(const eb_hit *hh)
     G.edit_proc = (WNDPROC)SetWindowLongPtrW(G.edit, GWLP_WNDPROC, (LONG_PTR)edit_proc);
     {
         int mm = G.edit_kind == 1 ? G.app.cue_every_min : G.app.sleep_minutes;
-        swprintf(init, ARRAYSIZE(init), L"%d:%02d", mm / 60, mm % 60);
+        if (G.edit_kind == 2)
+            swprintf(init, ARRAYSIZE(init), L"%d", eb_pomo_field(&G.prefs.pomo, G.edit_field));
+        else
+            swprintf(init, ARRAYSIZE(init), L"%d:%02d", mm / 60, mm % 60);
     }
     SetWindowTextW(G.edit, init);
     SendMessageW(G.edit, EM_SETSEL, 0, -1);
     SetFocus(G.edit);
+}
+
+/* The timer panel opens on the left: the window grows to the left by 440 px, so the player stays where it is. */
+static void set_left(int on)
+{
+    if (on && (G.mini || !G.prefs.pomo.feature))
+        on = 0;
+    if (on == G.left)
+        return;
+    if (G.edit)
+        end_edit(0);
+    G.left = on;
+    G.lscroll = 0;
+    G.lgrow_t0 = on ? now_s() : 0;
+    G.need_render = 1;
+    if (on)
+        G.left_shift = fit_window(-EB_PANEL_W);
+    else
+        fit_window(-G.left_shift);                              /* back to where the window was */
+    if (on)
+        anim_kick();
+    redraw();
 }
 
 static void toggle_panel(int kind)
@@ -831,6 +984,8 @@ static void set_mini(int on)
         return;
     if (G.edit)
         end_edit(0);
+    if (on && G.left)
+        set_left(0);
     G.mini = on;
     if (on) {
         G.panel = EB_PANEL_NONE;
@@ -926,6 +1081,30 @@ static void anim_changed(void)
     G.app.dirty = 1;
 }
 
+/* A phase ended: a sound, and a bubble from the tray icon (it also tells you when the window is hidden). */
+static void pomo_phase_done(eb_phase done)
+{
+    eb_pomo *p = &G.prefs.pomo;
+    static const wchar_t *const body[3] = {L"Focus session done. Time for a break.", L"Break over. Back to focus.", L"Long break over. Back to focus."};
+    eb_pomo_sound_stop();
+    eb_pomo_sound_play(p->sound, p->sound_repeat && !p->cy.cfg.auto_next && !p->cy.running);
+    eb_tray_balloon(G.hwnd, L"EarBear timer", body[done]);
+    G.app.dirty = 1;
+}
+
+/* One press on the timer panel or on the compact view's timer. */
+static void pomo_act(int what)
+{
+    eb_pomo *p = &G.prefs.pomo;
+    switch (what) {
+    case 0: eb_pomo_toggle(p); break;
+    case 1: eb_pomo_skip(p); break;
+    case 2: eb_pomo_reset(p); break;
+    case 3: eb_pomo_defaults(p); break;
+    }
+    save_settings();
+}
+
 static void panel_opt(int opt, int idx)
 {
     double now = now_s(), v = eb_opt_value(opt, idx);
@@ -971,6 +1150,28 @@ static void panel_opt(int opt, int idx)
     case EB_OPT_EXPORT_MIN: G.prefs.export_min = (int)v; break;
     case EB_OPT_EXPORT_GO: do_export(); break;
     case EB_OPT_DEBUG: G.prefs.debug = (int)v; break;
+    case EB_OPT_POMO_FEATURE:
+        eb_pomo_set_feature(&G.prefs.pomo, (int)v);
+        if (!v) { eb_pomo_sound_stop(); set_left(0); }
+        break;
+    case EB_OPT_POMO_ON: eb_pomo_set_on(&G.prefs.pomo, idx); break;
+    case EB_OPT_POMO_AUTO: eb_pomo_set_auto(&G.prefs.pomo, (int)v); break;
+    case EB_OPT_POMO_NUMBERS: G.prefs.pomo.show_numbers = (int)v; break;
+    case EB_OPT_POMO_SOUND: eb_pomo_set_sound(&G.prefs.pomo, (int)v); eb_pomo_sound_play(G.prefs.pomo.sound, 0); break;      /* a preview */
+    case EB_OPT_POMO_REPEAT: G.prefs.pomo.sound_repeat = (int)v; break;
+    case EB_OPT_POMO_ACT: pomo_act(idx); return;
+    case EB_OPT_POMO_STEP: eb_pomo_step_field(&G.prefs.pomo, idx / 2, (idx & 1 ? 1 : -1) * (GetKeyState(VK_SHIFT) < 0 ? 5 : 1)); break;
+    case EB_OPT_POMO_PRESET:
+        if (idx & 1) {                                       /* save: asks first, inside the window, because it replaces a preset */
+            G.dlg_user = idx / 2;
+            G.dlg_kind = 1;
+            snprintf(G.dlg_name, sizeof G.dlg_name, "%d", idx / 2);
+            snprintf(G.dlg_text, sizeof G.dlg_text, "Replace timer preset %d with the current durations?", idx / 2 + 1);
+            return;
+        }
+        eb_pomo_load_preset(&G.prefs.pomo, idx / 2);
+        break;
+    case EB_OPT_POMO_TYPE: return;                           /* handled where the hit rectangle is known (press_left) */
     case EB_OPT_ABOUT_TOOL:
         if (idx == 3) copy_info(); else open_path(idx);
         return;
@@ -1034,8 +1235,9 @@ static void press_panel(const eb_hit *h, int px, int py)
     case EB_PH_CLOCK:
         {
             eb_hit t = *h;
-            t.x0 += EB_VIEW_W; t.x1 += EB_VIEW_W; t.y0 -= G.scroll; t.y1 -= G.scroll;
+            t.x0 += EB_VIEW_W + lw(); t.x1 += EB_VIEW_W + lw(); t.y0 -= G.scroll; t.y1 -= G.scroll;
             G.edit_kind = 1;
+            G.edit_field = 0;
             start_edit(&t);
         }
         break;
@@ -1066,6 +1268,8 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         case EB_BTN_PLAY: eb_app_set_play(&G.app, !G.app.playing); break;
         case EB_BTN_WAVE: eb_app_toggle_anim(&G.app); break;
         case EB_BTN_TUNE: toggle_panel(EB_PANEL_EXT); return;
+        case EB_BTN_TIMER: set_left(!G.left); return;
+        case EB_BTN_TIMER_GO: pomo_act(0); return;
         }
         save_settings();
         break;
@@ -1078,13 +1282,18 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         save_settings();
         break;
     case EB_HIT_DLG_YES:
-        if (G.dlg_user >= 0) {
+        if (G.dlg_user >= 0 && G.dlg_kind) {
+            eb_pomo_save_preset(&G.prefs.pomo, G.dlg_user);
+            save_settings();
+        } else if (G.dlg_user >= 0) {
             eb_app_delete_user(&G.app, G.dlg_name, now_s());     /* by name: the list cannot have changed under a modal question */
             save_settings();
         }
+        G.dlg_kind = 0;
         G.dlg_user = -1;
         break;
     case EB_HIT_DLG_NO:
+        G.dlg_kind = 0;
         G.dlg_user = -1;
         break;
     case EB_HIT_PLUS:
@@ -1118,6 +1327,24 @@ static void on_tick(void)
     int ev;
     G.last_tick = now;
     ev = eb_app_tick(&G.app, now, dt);
+    {   /* the timer: its own clock; a step over 2 s (sleep) is dropped inside */
+        eb_pomo *pm = &G.prefs.pomo;
+        eb_phase done;
+        int ended = eb_pomo_tick(pm, dt, &done);
+        if (ended) {
+            pomo_phase_done(done);
+            save_settings();
+        }
+        if (pm->cy.running || ended) {
+            int sec = (int)((pm->cy.remaining_ms + 999) / 1000);
+            if (sec != G.pomo_sec) {
+                G.pomo_sec = sec;
+                G.app.dirty = 1;
+            }
+        }
+        eb_pomo_sound_tick();
+        eb_pomo_taskbar_update(G.hwnd, pm);
+    }
     if (ev & EB_EV_CUE)
         eb_audio_request_chime(G.audio);
     if (ev & EB_EV_TIMER_ENDED)
@@ -1182,11 +1409,33 @@ static void on_getminmax(HWND h, MINMAXINFO *mm)
 
 static void on_lbuttondown(HWND h, LPARAM l)
 {
-    int lx, ly, i, pi;
+    int lx, ly, i, pi, li;
     to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
     SetFocus(h);
     if (G.edit)
         end_edit(0);
+    eb_pomo_sound_stop();                                   /* any click is an acknowledgement of a repeating sound */
+    li = G.dlg_user < 0 ? lphit_at(lx, ly) : -1;
+    if (li >= 0) {
+        eb_hit hh = G.lhits[li];
+        if (hh.kind == EB_PH_SECTION) {
+            G.open ^= 1u << hh.a;
+            G.prefs.open = G.open;
+            save_settings();
+        }
+        if (hh.kind == EB_PH_OPT)
+            spawn_fx(&hh, 2);
+        if (hh.kind == EB_PH_OPT && hh.a == EB_OPT_POMO_TYPE) {
+            hh.y0 -= G.lscroll; hh.y1 -= G.lscroll;
+            G.edit_kind = 2;
+            G.edit_field = hh.b;
+            start_edit(&hh);
+        } else if (hh.kind == EB_PH_OPT) {
+            panel_opt(hh.a, hh.b);
+        }
+        redraw();
+        return;
+    }
     pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
     if (pi >= 0) {
         int k = G.phits[pi].kind;
@@ -1289,7 +1538,12 @@ static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
     pt.x = GET_X_LPARAM(l); pt.y = GET_Y_LPARAM(l);
     ScreenToClient(h, &pt);
     to_logical(pt.x, pt.y, &lx, &ly);
-    if (G.panel && lx >= EB_VIEW_W) {                       /* over the panel: scroll it (or the changelog box) */
+    if (G.left && lx < 0) {                                 /* over the timer panel */
+        G.lscroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
+        if (G.lscroll > G.lpanel_h - G.ch) G.lscroll = G.lpanel_h - G.ch;
+        if (G.lscroll < 0) G.lscroll = 0;
+        redraw();
+    } else if (G.panel && lx >= EB_VIEW_W) {                       /* over the panel: scroll it (or the changelog box) */
         int pi = phit_at(lx, ly);
         if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
             G.log_scroll += up ? -2 : 2;
@@ -1318,6 +1572,8 @@ static int on_setcursor(HWND h)
     pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
     if (pi >= 0 && (G.phits[pi].kind == EB_PH_LOGO || G.phits[pi].kind == EB_PH_LOG))
         pi = -1;
+    if (lphit_at(lx, ly) >= 0 && G.dlg_user < 0)
+        pi = 0;
     if (hit_at(lx, ly) < 0 && pi < 0)
         return 0;
     SetCursor(LoadCursorW(NULL, IDC_HAND));
@@ -1329,12 +1585,20 @@ static void on_keydown(WPARAM w)
     int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     double vs = ctrl ? 0.01 : (shift ? 0.10 : 0.05), ls = ctrl ? 1.0 : (shift ? 10.0 : 5.0);
     if (G.dlg_user >= 0) {                                   /* the delete question: Esc cancels, Y confirms */
-        if (w == VK_ESCAPE) { G.dlg_user = -1; redraw(); }
-        else if (w == 'Y') { eb_app_delete_user(&G.app, G.dlg_name, now_s()); G.dlg_user = -1; save_settings(); redraw(); }
+        if (w == VK_ESCAPE) { G.dlg_user = -1; G.dlg_kind = 0; redraw(); }
+        else if (w == 'Y') {
+            if (G.dlg_kind) eb_pomo_save_preset(&G.prefs.pomo, G.dlg_user);
+            else eb_app_delete_user(&G.app, G.dlg_name, now_s());
+            G.dlg_user = -1; G.dlg_kind = 0; save_settings(); redraw();
+        }
         return;
     }
     if (G.naming)
         return;
+    if (w == VK_ESCAPE && G.left) {
+        set_left(0);
+        return;
+    }
     if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
         toggle_panel(G.panel);
         redraw();
@@ -1425,12 +1689,18 @@ static void on_destroy(HWND h)
     eb_smtc_stop();
     eb_duck_stop();
     eb_tray_remove(h);
+    eb_pomo_taskbar_release();
     SetThreadExecutionState(ES_CONTINUOUS);
     PostQuitMessage(0);
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == eb_pomo_taskbar_msg()) {                        /* the taskbar button exists (again): send the progress bar */
+        eb_pomo_taskbar_created(h);
+        eb_pomo_taskbar_update(h, &G.prefs.pomo);
+        return 0;
+    }
     switch (m) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint(dc); EndPaint(h, &ps); return 0; }
@@ -1616,6 +1886,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     sync_smtc();
     eb_audio_set_pause_on_change(G.audio, G.prefs.pause_dev);
     eb_duck_enable(G.app.duck);
+    eb_pomo_sound_init();
     eb_duck_start();
     G.last_tick = now_s();
     G.cfg_t = G.last_tick;

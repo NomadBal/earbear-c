@@ -30,7 +30,7 @@ int main(void)
         CHECK(lo < hi && mid > lo && mid < hi, "slider %d range", i);
         CHECK(fabs(eb_slider_pos(i, mid) - 0.5) < 1e-9 && eb_slider_pos(i, lo - 1000) == 0.0 && eb_slider_pos(i, hi + 1000) == 1.0, "slider %d round trip", i);
     }
-    for (kind = EB_PANEL_EXT; kind <= EB_PANEL_ABOUT; kind++)
+    for (kind = EB_PANEL_EXT; kind <= EB_PANEL_TIMER; kind++)
         for (mode = 0; mode < 2; mode++) {
             eb_panel_state st;
             eb_canvas *cv;
@@ -42,6 +42,10 @@ int main(void)
             st.bin.carrier = 220; st.bin.beat = 10; st.bin.level = -22; st.sw.depth = 0.2; st.sw.period = 8;
             st.rh.pattern = EB_RH_DROPS; st.rh.drops = 40; st.rh.tone = 2400; st.rh.decay = 16; st.rh.level = -25; st.rh.bpm = 54;
             st.cue_secs = 1800; st.version = "x"; st.log_text = "a\nb\n";
+            st.pomo_feature = 1;
+            st.tm.on = 1; st.tm.show_numbers = !mode; st.tm.running = mode; st.tm.sound = 2; st.tm.nphases = 8; st.tm.index = 2 + mode * 3; st.tm.permille = 400;
+            st.tm.vals[0] = 25; st.tm.vals[1] = 5; st.tm.vals[2] = 15; st.tm.vals[3] = 4; st.tm.session = 2; st.tm.phase = 1;
+            strcpy(st.tm.clock, "24:59"); strcpy(st.tm.preset_text[0], "25 / 5 / 15 x 4"); strcpy(st.tm.preset_text[1], "50 / 10 / 30 x 3");
             h = eb_panel_height(&ops, &st);
             CHECK(h >= 772 && h < 4000, "height %d", h);
             cv = eb_cv_new(EB_PANEL_W, h, &ops);
@@ -54,8 +58,14 @@ int main(void)
                 CHECK(x->x0 >= 0 && x->x1 <= EB_PANEL_W && x->y0 >= 0 && x->y1 <= h && x->x0 <= x->x1 && x->y0 <= x->y1, "hit %d rect", k);
                 if (x->kind == EB_PH_OPT) {
                     CHECK(x->a >= 0 && x->a <= EB_OPT_ABOUT_TOOL, "hit %d opt id %d", k, x->a);
-                    if (x->a < EB_OPT_EXPORT_GO || x->a == EB_OPT_DEBUG || x->a == EB_OPT_PAUSE_DEV)
+                    if (eb_opt_count(x->a) > 0)
                         CHECK(x->b >= 0 && x->b < eb_opt_count(x->a), "hit %d opt %d index %d of %d", k, x->a, x->b, eb_opt_count(x->a));
+                }
+                if (x->kind == EB_PH_OPT) {          /* the timer's action buttons carry their meaning in b */
+                    if (x->a == EB_OPT_POMO_STEP) CHECK(x->b >= 0 && x->b < EB_POMO_FIELDS * 2, "step button %d", x->b);
+                    if (x->a == EB_OPT_POMO_TYPE) CHECK(x->b >= 0 && x->b < EB_POMO_FIELDS, "type field %d", x->b);
+                    if (x->a == EB_OPT_POMO_PRESET) CHECK(x->b >= 0 && x->b < 4, "preset button %d", x->b);
+                    if (x->a == EB_OPT_POMO_ACT) CHECK(x->b >= 0 && x->b < 4, "action button %d", x->b);
                 }
                 if (x->kind == EB_PH_SLIDER)
                     CHECK(x->a >= 0 && x->a < EB_SL_COUNT, "hit %d slider id", k);

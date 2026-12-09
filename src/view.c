@@ -316,6 +316,17 @@ static int mini_player(const ctx *c, const eb_view_state *st)
     vk_button_hit(36, 46, 18, EB_BTN_PLAY, st->playing ? "Pause" : "Play / Pause");
     vk_button(c, 324, 46, "mini", 0, 18, 0);
     vk_button_hit(324, 46, 18, EB_BTN_MINI, "Back to the full window");
+    if (st->pomo_refs && !dry(c)) {           /* the Pomodoro timer: phase and time above the volume, a thin bar along the bottom */
+        const eb_theme *th = c->th;
+        double fill = eb_clamp(st->pomo_permille, 0, 1000) / 1000.0, L = EB_MINI_W - 24;
+        eb_cv_text(c->cv, st->pomo_numbers ? 174 : 180, 14, st->pomo_phase, EB_FONT_SMALL, th->dim, st->pomo_numbers ? EB_ANCHOR_E : EB_ANCHOR_C);
+        if (st->pomo_numbers)
+            eb_cv_text(c->cv, 186, 14, st->pomo_clock, EB_FONT_ITEM, st->pomo_running ? th->acc : th->fg, EB_ANCHOR_W);
+        vk_pill(c, L, 4, th->track, 1, EB_MINI_W / 2.0, EB_MINI_H - 5);
+        if (fill > 0.0)
+            vk_pill(c, fmax(4.0, L * fill), 4, th->acc, 1, 12 + fmax(4.0, L * fill) / 2.0, EB_MINI_H - 5);
+        vk_hit(110, 2, 250, 26, EB_HIT_BTN, EB_BTN_TIMER_GO, 0, st->pomo_running ? "Pause the timer" : "Start the timer");
+    }
     {
         eb_view_state s2 = *st;
         s2.toast = NULL;                                   /* no toast in the compact view */
@@ -334,8 +345,8 @@ static int player(const ctx *c, const eb_view_state *st)
     char buf[64];
     double top = 88, bot = 240;
     eb_rgb bandc[EB_BANDS];
-    static const struct { int off; const char *kind; double r; int prim; } tr[7] = {
-        {-176, "mini", 16, 0}, {-116, "reset", 19, 0}, {-62, "down", 19, 0}, {0, "", 22.5, 1}, {62, "up", 19, 0},
+    static const struct { int off; const char *kind; double r; int prim; } tr[8] = {
+        {-236, "timer", 16, 0}, {-176, "mini", 16, 0}, {-116, "reset", 19, 0}, {-62, "down", 19, 0}, {0, "", 22.5, 1}, {62, "up", 19, 0},
         {116, "wave", 19, 0}, {176, "tune", 16, 0}};
     chip items[EB_PRESETS_N + 2 + EB_MAX_USER_PRESETS + 1];
     int n = 0, y, y2, hh = 40;
@@ -393,10 +404,12 @@ static int player(const ctx *c, const eb_view_state *st)
             eb_cv_image_center_free(c->cv, st->squash_u[i] > 0 ? eb_gfx_squash(22, lay, 2, 2.0, st->squash_u[i]) : eb_gfx_discs(22, lay, 2),
                                     128 + 67 * i, top + st->db[i] / MIN_DB * (bot - top));
         }
-        for (i = 0; i < 7; i++) {
-            int act = !strcmp(tr[i].kind, "wave") ? st->anim_on : (!strcmp(tr[i].kind, "tune") ? (st->ext && !(st->sett || st->about)) : 0);
-            static const int ids[7] = {EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_WAVE, EB_BTN_TUNE};
-            static const char *tips[7] = {"Compact view", "Reset all bands to equal", "Lower all bands", NULL, "Raise all bands",
+        for (i = 0; i < 8; i++) {
+            if (i == 0 && !st->pomo_feature)
+                continue;                                  /* the timer is switched off in Settings: no button, the toolbar is as before */
+            int act = !strcmp(tr[i].kind, "wave") ? st->anim_on : (!strcmp(tr[i].kind, "tune") ? (st->ext && !(st->sett || st->about)) : (!strcmp(tr[i].kind, "timer") ? st->timer_open : 0));
+            static const int ids[8] = {EB_BTN_TIMER, EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_WAVE, EB_BTN_TUNE};
+            static const char *tips[8] = {"Pomodoro timer", "Compact view", "Reset all bands to equal", "Lower all bands", NULL, "Raise all bands",
                                           "Slowly move the bands", "Extended options"};
             vk_button(c, W / 2.0 + tr[i].off, 340, tr[i].prim ? (st->playing ? "pause" : "play") : tr[i].kind, act, tr[i].r, tr[i].prim);
             vk_button_hit(W / 2.0 + tr[i].off, 340, tr[i].r, ids[i], tips[i] ? tips[i] : (st->playing ? "Pause" : "Play (Space)"));

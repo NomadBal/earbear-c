@@ -3,6 +3,16 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b1
+----------
+- New: the Pomodoro timer (from TimerBear) inside EarBear. A new button at the left of the toolbar opens a panel on the left, the mirror
+  of the advanced panel: dial or pie with the time, the cycle of focus and break segments, start / pause / skip / reset, durations
+  (click a number to type it), automatic start of the next phase, two presets, sound (ding, plip, off, repeat until a click), notification
+  bubble and a progress bar on the taskbar button.
+- The tick box at the top of the timer panel switches every timer function off; the compact view then shows nothing of the timer.
+- Settings has a new switch, "pomodoro timer": off removes the button and the panel and stops the timer.
+- The compact view shows the phase, the time and a thin progress bar above the volume once the timer has been started.
+
 0.1.0.0-b13
 -----------
 - Smaller: 286 KB instead of 354 KB (the program icon keeps the sizes up to 64 px, the full-size icon stays in assets/ for GitHub).

@@ -5,6 +5,7 @@
 #include <string.h>
 #include "logo.h"
 #include "panel.h"
+#include "pomo.h"
 #include "viewkit.h"
 
 #define HH 42                       /* card header height */
@@ -30,6 +31,7 @@ static const optdef TOPMOST[] = {{"Off", 0}, {"On", 1}, {"Compact", 2}};
 static const optdef AWAKE[] = {{"Off", 0}, {"System", 1}, {"Screen", 2}};
 static const optdef HOTKEY[] = {{"Off", 0}, {"N", 1}, {"P", 2}, {"Space", 3}};
 static const optdef EXPORT_MIN[] = {{"5 min", 5}, {"10 min", 10}, {"30 min", 30}};
+static const optdef POMO_SOUND[] = {{"Ding", 1}, {"Plip", 2}, {"Off", 0}};
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
@@ -42,6 +44,8 @@ static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
     [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2}, [EB_OPT_PAUSE_DEV] = {ONOFF, 2},
+    [EB_OPT_POMO_FEATURE] = {ONOFF, 2}, [EB_OPT_POMO_ON] = {ONOFF, 2}, [EB_OPT_POMO_AUTO] = {ONOFF, 2}, [EB_OPT_POMO_NUMBERS] = {ONOFF, 2},
+    [EB_OPT_POMO_SOUND] = {POMO_SOUND, 3}, [EB_OPT_POMO_REPEAT] = {ONOFF, 2},
 };
 
 /* Buttons that are actions (Export, the About tools) have no table: their value is the index. */
@@ -305,6 +309,7 @@ static double s_appearance(const ctx *c, const eb_panel_state *st, double bx, do
 }
 static double s_window(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
 {
+    y = row(c, st, bx, bw, y, "pomodoro timer", EB_OPT_POMO_FEATURE, st->pomo_feature ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "start with Windows", EB_OPT_AUTOSTART, st->autostart ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "close to tray", EB_OPT_TRAY, st->tray ? 1 : 0, 0);
     return row(c, st, bx, bw, y, "always on top", EB_OPT_TOPMOST, st->topmost, 0);
@@ -504,13 +509,176 @@ static double adv_inner(const ctx *c, const eb_panel_state *st, double x0, doubl
     return card(c, st, ax, aw, y, EB_SEC_SOUNDSCAPES, "Soundscapes", scape, 2, (st->sw.on || st->rh.on) ? "ON" : "", 0);
 }
 
+/* ---- the timer panel (opens on the left) ---- */
+static void checkbox(const ctx *c, double cx, double cy, int on)
+{
+    const eb_theme *th = c->th;
+    eb_layer lay[2];
+    eb_rgb ring = on ? th->acc : th->line, fill = on ? th->acc : th->chip;
+    if (dry(c))
+        return;
+    lay[0].rad = 10; lay[0].r = ring.r; lay[0].g = ring.g; lay[0].b = ring.b;
+    lay[1].rad = 8.4; lay[1].r = fill.r; lay[1].g = fill.g; lay[1].b = fill.b;
+    eb_cv_image_center_free(c->cv, eb_gfx_squircles(20, lay, 2), cx, cy);
+    if (on)
+        eb_cv_image_center_free(c->cv, eb_gfx_icon("check", 15, th->icon_on.r, th->icon_on.g, th->icon_on.b), cx, cy);
+}
+
+/* the dial with the time, the cycle and the buttons */
+static double t_dial(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
+{
+    const eb_theme *th = c->th;
+    const eb_timer_view *tm = &st->tm;
+    const int d = 190, lh = 34;
+    double cx = bx + bw / 2, cy = y + 10 + d / 2.0, ys;
+    int i;
+    if (!dry(c)) {
+        double remain = 1.0 - eb_clamp(tm->permille, 0, 1000) / 1000.0;
+        uint8_t tr[3] = {th->track.r, th->track.g, th->track.b}, fl[3] = {th->acc.r, th->acc.g, th->acc.b};
+        char t[48];
+        eb_cv_image_center_free(c->cv, eb_gfx_dial(d, tm->show_numbers ? 10 : d / 2.0, remain, tr, fl), cx, cy);        /* a ring, or a pie that empties */
+        if (tm->show_numbers) {
+            eb_rgb lit = tm->running ? eb_mix(th->panel, th->acc, 0.62) : eb_mix(th->panel, th->txt, 0.78), ghost = eb_mix(th->panel, th->txt, 0.09);
+            uint8_t li[3] = {lit.r, lit.g, lit.b}, gh[3] = {ghost.r, ghost.g, ghost.b};
+            eb_cv_image_center_free(c->cv, eb_gfx_lcd(tm->clock, lh, li, gh), cx, cy - 12);
+            eb_cv_text(c->cv, cx, cy + 22, eb_pomo_phase_name((eb_phase)tm->phase), EB_FONT_SMALL, th->dim, EB_ANCHOR_C);
+            snprintf(t, sizeof t, "session %d of %d", tm->session, tm->vals[EB_POMO_SESSIONS]);
+            eb_cv_text(c->cv, cx, cy + 40, t, EB_FONT_SMALL, th->dim, EB_ANCHOR_C);
+        }
+    }
+    ys = y + 10 + d + 14;
+    if (!dry(c) && !tm->show_numbers)
+        eb_cv_text(c->cv, cx, ys + 2, eb_pomo_phase_name((eb_phase)tm->phase), EB_FONT_SMALL, th->dim, EB_ANCHOR_C);
+    if (!tm->show_numbers)
+        ys += 18;
+    {   /* the cycle: one segment per phase, as long as the phase, the current one lit, the finished ones softer */
+        double total = 0, gap = 5, avail = bw - gap * (tm->nphases - 1), x = bx;
+        int mins[3] = {tm->vals[EB_POMO_FOCUS], tm->vals[EB_POMO_SHORT], tm->vals[EB_POMO_LONG]};
+        for (i = 0; i < tm->nphases; i++)
+            total += mins[i % 2 == 0 ? 0 : (i == tm->nphases - 1 ? 2 : 1)];
+        for (i = 0; i < tm->nphases && !dry(c); i++) {
+            int kind = i % 2 == 0 ? 0 : (i == tm->nphases - 1 ? 2 : 1);
+            double w = fmax(8.0, avail * mins[kind] / (total > 0 ? total : 1.0));
+            eb_rgb col = i == tm->index ? th->acc : (i < tm->index ? eb_mix(th->acc, th->panel, 0.55) : th->track);
+            vk_pill(c, w, 8, col, 1, x + w / 2, ys + 4);
+            x += w + gap;
+        }
+        ys += 8 + 22;
+    }
+    if (!dry(c)) {                                   /* reset, start/pause, skip */
+        vk_button(c, cx - 70, ys + 22, "reset", 0, 16, 0);
+        vk_hit((int)(cx - 86), (int)(ys + 6), (int)(cx - 54), (int)(ys + 38), EB_PH_OPT, EB_OPT_POMO_ACT, 2, "Back to the first focus session");
+        vk_button(c, cx, ys + 22, tm->running ? "pause" : "play", 0, 22.5, 1);
+        vk_hit((int)(cx - 22), (int)(ys), (int)(cx + 22), (int)(ys + 44), EB_PH_OPT, EB_OPT_POMO_ACT, 0, tm->running ? "Pause" : "Start");
+        vk_button(c, cx + 70, ys + 22, "skip", 0, 16, 0);
+        vk_hit((int)(cx + 54), (int)(ys + 6), (int)(cx + 86), (int)(ys + 38), EB_PH_OPT, EB_OPT_POMO_ACT, 1, "Skip to the next phase");
+    }
+    return ys + 50;
+}
+
+static double stepper(const ctx *c, double bx, double bw, double y, const char *label, int field, int value, const char *unit)
+{
+    chip it[4];
+    char v[24];
+    snprintf(v, sizeof v, "%d%s", value, unit);
+    memset(it, 0, sizeof it);
+    it[0].text = label; it[0].state = 2;
+    it[1].text = "\xE2\x88\x92"; it[1].hk = EB_PH_OPT + 1; it[1].ha = EB_OPT_POMO_STEP; it[1].hb = field * 2; it[1].tip = "One less (Shift: 5)";
+    it[2].text = v; it[2].state = 2; it[2].hk = EB_PH_OPT + 1; it[2].ha = EB_OPT_POMO_TYPE; it[2].hb = field; it[2].tip = "Click to type a number";
+    it[3].text = "+"; it[3].hk = EB_PH_OPT + 1; it[3].ha = EB_OPT_POMO_STEP; it[3].hb = field * 2 + 1; it[3].tip = "One more (Shift: 5)";
+    return vk_chips(c, bx, y, bw, it, 4, 0);
+}
+
+static double t_durations(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
+{
+    const eb_timer_view *tm = &st->tm;
+    y = stepper(c, bx, bw, y, "focus", EB_POMO_FOCUS, tm->vals[EB_POMO_FOCUS], " min");
+    y = stepper(c, bx, bw, y, "short break", EB_POMO_SHORT, tm->vals[EB_POMO_SHORT], " min");
+    y = stepper(c, bx, bw, y, "long break", EB_POMO_LONG, tm->vals[EB_POMO_LONG], " min");
+    y = stepper(c, bx, bw, y, "sessions", EB_POMO_SESSIONS, tm->vals[EB_POMO_SESSIONS], "");
+    return row(c, st, bx, bw, y, "start the next phase by itself", EB_OPT_POMO_AUTO, tm->auto_next ? 1 : 0, 0);
+}
+
+static double t_sound(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
+{
+    const eb_timer_view *tm = &st->tm;
+    y = row(c, st, bx, bw, y, "show numbers", EB_OPT_POMO_NUMBERS, tm->show_numbers ? 1 : 0, 0);
+    y = row(c, st, bx, bw, y, "sound", EB_OPT_POMO_SOUND, idx_of(EB_OPT_POMO_SOUND, tm->sound), 0);
+    y = row(c, st, bx, bw, y, "ring until a click", EB_OPT_POMO_REPEAT, tm->repeat ? 1 : 0, 0);
+    text(c, bx, y + 2, "Only when the next phase waits for you.", EB_FONT_SMALL, c->th->dim, EB_ANCHOR_W);
+    return y + 22;
+}
+
+static double t_presets(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
+{
+    chip it[2];
+    int slot;
+    for (slot = 0; slot < 2; slot++) {
+        char l[48];
+        snprintf(l, sizeof l, "%d   %s", slot + 1, st->tm.preset_text[slot]);
+        memset(it, 0, sizeof it);
+        it[0].text = l; it[0].hk = EB_PH_OPT + 1; it[0].ha = EB_OPT_POMO_PRESET; it[0].hb = slot * 2; it[0].tip = "Use these durations";
+        it[1].text = "Save"; it[1].hk = EB_PH_OPT + 1; it[1].ha = EB_OPT_POMO_PRESET; it[1].hb = slot * 2 + 1; it[1].tip = "Save the current durations here";
+        y = vk_chips(c, bx, y, bw, it, 2, 0);
+    }
+    memset(it, 0, sizeof it);
+    it[0].text = "Durations back to 25 / 5 / 15 x 4"; it[0].hk = EB_PH_OPT + 1; it[0].ha = EB_OPT_POMO_ACT; it[0].hb = 3;
+    return vk_chips(c, bx, y, bw, it, 1, 0);
+}
+
+void eb_panel_timer_view(const eb_pomo *p, eb_timer_view *tv)
+{
+    int f;
+    memset(tv, 0, sizeof *tv);
+    tv->on = p->on;
+    tv->running = p->cy.running;
+    tv->show_numbers = p->show_numbers;
+    tv->sound = p->sound;
+    tv->repeat = p->sound_repeat;
+    tv->auto_next = p->cy.cfg.auto_next;
+    for (f = 0; f < EB_POMO_FIELDS; f++)
+        tv->vals[f] = eb_pomo_field(p, f);
+    tv->phase = eb_cycle_cur_phase(&p->cy);
+    tv->index = p->cy.index;
+    tv->nphases = eb_cycle_phase_count(&p->cy.cfg);
+    tv->session = eb_cycle_session_number(&p->cy);
+    tv->permille = eb_cycle_progress_permille(&p->cy);
+    eb_pomo_clock(p, tv->clock, sizeof tv->clock);
+    eb_pomo_preset_text(&p->presets[0], tv->preset_text[0], sizeof tv->preset_text[0]);
+    eb_pomo_preset_text(&p->presets[1], tv->preset_text[1], sizeof tv->preset_text[1]);
+}
+
+static double timer_layout(const ctx *c, const eb_panel_state *st, double pcx, double pcw, double y)
+{
+    const eb_theme *th = c->th;
+    const eb_timer_view *tm = &st->tm;
+    static const module dial[] = {{"", t_dial}}, dur[] = {{"", t_durations}}, snd[] = {{"", t_sound}}, pre[] = {{"", t_presets}};
+    if (!dry(c)) {                                       /* the tick box at the top: off switches every timer function off */
+        vk_frame(c, pcx + pcw / 2, y + HH / 2.0, (int)pcw, HH, 16, th->line, th->panel_hi, th->panel, HH);
+        checkbox(c, pcx + 26, y + HH / 2.0, tm->on);
+        eb_cv_text(c->cv, pcx + 48, y + HH / 2.0, "TIMER FUNCTIONS", EB_FONT_HEAD, tm->on ? th->fg : th->txt, EB_ANCHOR_W);
+        vk_hit((int)pcx, (int)y, (int)(pcx + pcw), (int)(y + HH), EB_PH_OPT, EB_OPT_POMO_ON, tm->on ? 0 : 1, "All timer functions on or off");
+    }
+    y += HH + 14;
+    if (!tm->on) {
+        text(c, pcx + 8, y + 6, "The timer is off. Tick the box to use it.", EB_FONT_SMALL, th->dim, EB_ANCHOR_W);
+        return y + 30;
+    }
+    y = card(c, st, pcx, pcw, y, EB_SEC_COUNT, "Timer", dial, 1, eb_pomo_phase_name((eb_phase)tm->phase), 1);
+    y = card(c, st, pcx, pcw, y, EB_SEC_POMO_DUR, "Durations", dur, 1, "", 0);
+    y = card(c, st, pcx, pcw, y, EB_SEC_POMO_SND, "Display and sound", snd, 1, "", 0);
+    return card(c, st, pcx, pcw, y, EB_SEC_POMO_PRE, "Presets", pre, 1, "", 0);
+}
+
 static double layout(const ctx *c, const eb_panel_state *st)
 {
-    const double pcx = 4 + 18, pcw = EB_PANEL_W - EB_PANEL_MARGIN - 18 - pcx;
+    const double pcx = (st->kind == EB_PANEL_TIMER ? EB_PANEL_MARGIN : 4) + 18, pcw = EB_PANEL_W - EB_PANEL_MARGIN - 18 - 22;       /* the timer panel is the mirror image */
     const int inset = EB_PANEL_MARGIN + 16 - 10;
     double y = 10 + inset;
     const eb_theme *th = c->th;
-    if (st->kind == EB_PANEL_ABOUT) {
+    if (st->kind == EB_PANEL_TIMER) {
+        y = timer_layout(c, st, pcx, pcw, y);
+    } else if (st->kind == EB_PANEL_ABOUT) {
         static const module m[] = {{"", a_head}, {"System", a_system}, {"Changelog", a_log}, {"Tools", a_tools}};
         y = card(c, st, pcx, pcw, y, EB_SEC_COUNT, "About", m, 4, "", 1);
     } else if (st->kind == EB_PANEL_SETT) {
@@ -561,12 +729,13 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     c.cv = cv; c.meas = cv; c.th = th;
     eb_cv_fill(cv, th->bg);
     eb_vk.hits = st->hits; eb_vk.max = st->max_hits; eb_vk.n = 0;
-    vk_frame_bt(&c, (4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
+    vk_frame_bt(&c, (st->kind == EB_PANEL_TIMER ? EB_PANEL_MARGIN + EB_PANEL_W - 4 : 4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
     layout(&c, st);
     vk_ripples(&c, st->fx, st->n_fx, 0, 0);
     if (st->growing) {                  /* the whole panel, controls included, is shown at once through a window that grows from the button */
-        const double pw = EB_PANEL_W, l0 = 4, t0 = st->grow_oy - 15, r0 = 34, b0 = st->grow_oy + 15, l1 = 4, t1 = EB_PANEL_MARGIN,
-                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0);
+        const double pw = EB_PANEL_W, lft = st->kind == EB_PANEL_TIMER, t0 = st->grow_oy - 15, t1 = EB_PANEL_MARGIN, b0 = st->grow_oy + 15,
+                     b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0),
+                     l0 = lft ? pw - 34 : 4, r0 = lft ? pw - 4 : 34, l1 = lft ? EB_PANEL_MARGIN : 4, r1 = lft ? pw - 4 : pw - EB_PANEL_MARGIN;
         int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;

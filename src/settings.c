@@ -14,6 +14,7 @@ void eb_prefs_default(eb_prefs *p)
     p->awake = 2;
     p->hotkey = 1;
     p->export_min = 10;
+    eb_pomo_init(&p->pomo);
 }
 
 /* parses up to n doubles separated by commas; returns how many were read */
@@ -90,6 +91,7 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
         }
         if (!strcmp(key, "volume")) a->vol = eb_clamp(atof(val), 0, 1);
         else if (!strcmp(key, "bands") && read_list(val, v, EB_BANDS) == EB_BANDS) { int i; for (i = 0; i < EB_BANDS; i++) a->db[i] = eb_clamp(v[i], EB_DB_MIN, 0); }
+        else if (!strncmp(key, "pomo_", 5)) (void)eb_pomo_set_key(&p->pomo, key + 5, atof(val));
         else if (!strcmp(key, "preset")) {
             size_t k;
             snprintf(a->cur, sizeof a->cur, "%s", val);
@@ -213,6 +215,11 @@ size_t eb_settings_format(const eb_app *a, const eb_prefs *p, char *buf, size_t 
     pos = put(buf, cap, pos, "sleep_minutes=%d\nfade=%d\nwind_down=%d\nduck=%d\nglide=%d\nloudness=%d\n", a->sleep_minutes, a->fade_on, a->wind_on, a->duck, a->glide_on, a->loud_on);
     pos = put(buf, cap, pos, "chime_on=%d\nchime_every=%d\nchime_kind=%d\n", a->cue_on, a->cue_every_min, a->chime_kind);
     pos = put(buf, cap, pos, "theme=%s\nsections=%u\nadvanced=%d\nautostart=%d\ndebug=%d\npause_on_device_change=%d\ntopmost=%d\ntray=%d\nmedia_keys=%d\nawake=%d\nhotkey=%d\nexport_min=%d\n", p->theme_mode == 1 ? "light" : (p->theme_mode == 3 ? "auto" : (p->theme_mode == 2 ? "oled" : "dark")), p->open, p->advx, p->autostart, p->debug, p->pause_dev, p->topmost, p->tray, p->media_keys, p->awake, p->hotkey, p->export_min);
+    {
+        char pb[700];
+        if (eb_pomo_format(&p->pomo, pb, sizeof pb))
+            pos = put(buf, cap, pos, "%s", pb);
+    }
     if (p->has_pos)
         pos = put(buf, cap, pos, "window=%d,%d\n", p->win_x, p->win_y);
     pos = put_layers(buf, cap, pos, "", &a->bin, &a->sw, &a->rh, &a->anim, a->width);
