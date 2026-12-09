@@ -128,6 +128,27 @@ int main(int argc, char **argv)
     CHECK(a.cue_every_min == 1, "cue never below 1");
     eb_app_reset_cue(&a);
     CHECK(a.cue_every_min == 30, "cue reset");
+    /* found by the monkey test (tests/fuzz_monkey.c): hostile values must land on the quiet side, never overflow or overshoot */
+    eb_app_init(&a, 0, 1);
+    eb_app_set_band(&a, 3, NAN);
+    CHECK(a.db[3] == -60.0, "a NaN band level means off");
+    eb_app_set_vol(&a, NAN);
+    CHECK(a.vol == 0.0, "a NaN volume means silent");
+    eb_app_set_vol(&a, 1e300);
+    CHECK(a.vol == 1.0, "volume is clamped");
+    eb_app_add_sleep(&a, 2147483647, 0);
+    CHECK(a.sleep_minutes == 720, "huge sleep step is clamped, no overflow");
+    eb_app_add_cue(&a, 2147483647);
+    CHECK(a.cue_every_min == 720, "huge cue step is clamped, no overflow");
+    eb_app_use_preset(&a, "Rain", 100.0);
+    (void)eb_app_tick(&a, 50.0, 0.05);                   /* the clock steps back during a glide */
+    for (i = 0; i < EB_BANDS; i++)
+        CHECK(a.db[i] >= -60.0 && a.db[i] <= 0.0, "band %d stays in range when the clock steps back (%g)", i, a.db[i]);
+    eb_app_set_tape_mode(&a, 2, 0);
+    (void)eb_app_tick(&a, 60.0, -INFINITY);
+    CHECK(a.tape >= -1.0 && a.tape <= 1.0, "the tape drift survives a negative time step (%g)", a.tape);
+    a.timer_end = 1e300;
+    (void)eb_app_tick(&a, 10.0, 0.05);                   /* seconds to the end do not fit an int */
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

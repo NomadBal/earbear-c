@@ -68,7 +68,7 @@ typedef struct {
     HWND edit;
     WNDPROC edit_proc;
     HBRUSH edit_brush;
-    int resizing_self, keep_state, export_pct;
+    int resizing_self, keep_state;
     int need_render;
     double last_media;
     /* side panel */
@@ -1138,42 +1138,304 @@ static void on_tick(void)
 }
 
 /* ---------------------------------------------------------------- window procedure */
+/* ---------------------------------------------------------------- window messages: one small function per message */
+
+/* A play/pause press can reach the program on three channels at once (media session, media-key hotkey, WM_APPCOMMAND): the first
+ * counts, the same press arriving within 0.4 s on another channel is dropped. */
+enum { MEDIA_PLAY, MEDIA_PAUSE, MEDIA_TOGGLE };
+static int media_command(int cmd, const char *channel)
+{
+    double t = now_s();
+    if (!G.prefs.media_keys || t - G.last_media < 0.4)
+        return 0;
+    G.last_media = t;
+    eb_log("media button through %s: %d", channel, cmd);
+    set_play(cmd == MEDIA_TOGGLE ? !G.app.playing : cmd == MEDIA_PLAY);
+    redraw();
+    return 1;
+}
+
+static void on_sizing(HWND h, WPARAM w, RECT *r)
+{   /* keep the picture's proportions: the height follows the width */
+    RECT fr = {0, 0, 0, 0};
+    DWORD style = (DWORD)GetWindowLongPtrW(h, GWL_STYLE), ex = (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE);
+    int ncw, nch, cw, chh;
+    AdjustWindowRectEx(&fr, style, FALSE, ex);
+    ncw = fr.right - fr.left;
+    nch = fr.bottom - fr.top;
+    cw = (r->right - r->left) - ncw;
+    if (cw < G.cw / 2) cw = G.cw / 2;
+    chh = (int)((double)cw * G.ch / G.cw + 0.5);
+    if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT) r->left = r->right - (cw + ncw);
+    else r->right = r->left + cw + ncw;
+    if (w == WMSZ_TOP || w == WMSZ_TOPLEFT || w == WMSZ_TOPRIGHT) r->top = r->bottom - (chh + nch);
+    else r->bottom = r->top + chh + nch;
+}
+
+static void on_getminmax(HWND h, MINMAXINFO *mm)
+{
+    RECT fr = {0, 0, G.cw / 2, G.ch / 2};
+    AdjustWindowRectEx(&fr, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE));
+    mm->ptMinTrackSize.x = fr.right - fr.left;
+    mm->ptMinTrackSize.y = fr.bottom - fr.top;
+}
+
+static void on_lbuttondown(HWND h, LPARAM l)
+{
+    int lx, ly, i, pi;
+    to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
+    SetFocus(h);
+    if (G.edit)
+        end_edit(0);
+    pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
+    if (pi >= 0) {
+        int k = G.phits[pi].kind;
+        SetCapture(h);
+        if (k == EB_PH_OPT || k == EB_PH_CUE_PLAY || k == EB_PH_CUE_ADD)
+            spawn_fx(&G.phits[pi], 1);
+        press_panel(&G.phits[pi], lx, ly);
+        redraw();
+        return;
+    }
+    i = hit_at(lx, ly);
+    if (i >= 0) {
+        int k = G.hits[i].kind;
+        SetCapture(h);
+        if (k == EB_HIT_BAND || k == EB_HIT_VOL)
+            anim_kick();
+        else if (k != EB_HIT_CLOCK && k != EB_HIT_TRASH)
+            spawn_fx(&G.hits[i], 0);                 /* every button-like control gives press feedback */
+        press_hit(&G.hits[i], lx, ly);
+        drag_to(lx, ly);
+        G.mouse_in = 0;
+    } else if (G.naming) {
+        cancel_name();
+    }
+    redraw();
+}
+
+static void on_mousemove(HWND h, LPARAM l)
+{
+    int lx, ly;
+    to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
+    G.mouse_x = lx; G.mouse_y = ly;
+    if (!G.mouse_in) {
+        TRACKMOUSEEVENT t;
+        ZeroMemory(&t, sizeof t);
+        t.cbSize = sizeof t; t.dwFlags = TME_LEAVE; t.hwndTrack = h;
+        TrackMouseEvent(&t);
+    }
+    G.mouse_in = 1;
+    if (G.drag_band >= 0 || G.drag_vol)
+        drag_to(lx, ly);
+    if (G.drag_slider >= 0)
+        slider_set(G.drag_slider, (lx - EB_VIEW_W - G.slider_x0) / 170.0);
+    redraw();
+}
+
+static void end_drag(void)
+{
+    G.drag_band = -1;
+    G.drag_vol = 0;
+    G.drag_slider = -1;
+}
+
+static void on_lbuttonup(HWND h)
+{
+    int was = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
+    end_drag();
+    if (GetCapture() == h)
+        ReleaseCapture();
+    if (was) {
+        save_settings();
+        redraw();
+    }
+}
+
+static void on_rbuttondown(LPARAM l)
+{
+    int lx, ly, i, pi;
+    to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
+    if (G.dlg_user >= 0)
+        return;
+    pi = phit_at(lx, ly);
+    if (pi >= 0 && G.phits[pi].kind == EB_PH_CUE_ADD && G.phits[pi].a > 0) {         /* right click on +5m ... subtracts */
+        eb_app_add_cue(&G.app, -G.phits[pi].a);
+        save_settings();
+        redraw();
+        return;
+    }
+    i = hit_at(lx, ly);
+    if (i < 0)
+        return;
+    if (G.hits[i].kind == EB_HIT_SLEEP_ADD) {
+        eb_app_add_sleep(&G.app, -G.hits[i].a, now_s());
+        save_settings();
+        redraw();
+    } else if (G.hits[i].kind == EB_HIT_PRESET && G.hits[i].b == 2 && G.hits[i].a < G.app.n_user) {
+        /* right click on a user preset: always asks first, inside the window */
+        G.dlg_user = G.hits[i].a;
+        snprintf(G.dlg_name, sizeof G.dlg_name, "%s", G.app.user[G.hits[i].a].name);
+        snprintf(G.dlg_text, sizeof G.dlg_text, "Delete \"%s\"? This cannot be undone.", G.dlg_name);
+        G.naming = 0;
+        redraw();
+    }
+}
+
+static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
+{
+    POINT pt;
+    int lx, ly, up = GET_WHEEL_DELTA_WPARAM(w) > 0;
+    pt.x = GET_X_LPARAM(l); pt.y = GET_Y_LPARAM(l);
+    ScreenToClient(h, &pt);
+    to_logical(pt.x, pt.y, &lx, &ly);
+    if (G.panel && lx >= EB_VIEW_W) {                       /* over the panel: scroll it (or the changelog box) */
+        int pi = phit_at(lx, ly);
+        if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
+            G.log_scroll += up ? -2 : 2;
+            if (G.log_scroll < 0) G.log_scroll = 0;
+        } else {
+            G.scroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
+            if (G.scroll > G.panel_h - G.ch) G.scroll = G.panel_h - G.ch;
+            if (G.scroll < 0) G.scroll = 0;
+        }
+        redraw();
+    } else if (!G.naming && G.dlg_user < 0) {              /* elsewhere: the volume */
+        eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
+        save_settings();
+        redraw();
+    }
+}
+
+/* The hand over everything clickable, except the bear (a secret) and the changelog box (not a button). */
+static int on_setcursor(HWND h)
+{
+    POINT p;
+    int lx, ly, pi;
+    GetCursorPos(&p);
+    ScreenToClient(h, &p);
+    to_logical(p.x, p.y, &lx, &ly);
+    pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
+    if (pi >= 0 && (G.phits[pi].kind == EB_PH_LOGO || G.phits[pi].kind == EB_PH_LOG))
+        pi = -1;
+    if (hit_at(lx, ly) < 0 && pi < 0)
+        return 0;
+    SetCursor(LoadCursorW(NULL, IDC_HAND));
+    return 1;
+}
+
+static void on_keydown(WPARAM w)
+{
+    int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
+    double vs = ctrl ? 0.01 : (shift ? 0.10 : 0.05), ls = ctrl ? 1.0 : (shift ? 10.0 : 5.0);
+    if (G.dlg_user >= 0) {                                   /* the delete question: Esc cancels, Y confirms */
+        if (w == VK_ESCAPE) { G.dlg_user = -1; redraw(); }
+        else if (w == 'Y') { eb_app_delete_user(&G.app, G.dlg_name, now_s()); G.dlg_user = -1; save_settings(); redraw(); }
+        return;
+    }
+    if (G.naming)
+        return;
+    if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
+        toggle_panel(G.panel);
+        redraw();
+        return;
+    }
+    if (ctrl && w == 'Q') { quit_app(); return; }
+    switch (w) {
+    case VK_SPACE: set_play(!G.app.playing); break;
+    case VK_RIGHT: eb_app_set_vol(&G.app, G.app.vol + vs); break;
+    case VK_LEFT: eb_app_set_vol(&G.app, G.app.vol - vs); break;
+    case VK_UP: eb_app_level(&G.app, 1, ls, now_s()); break;
+    case VK_DOWN: eb_app_level(&G.app, -1, ls, now_s()); break;
+    default: return;
+    }
+    save_settings();
+    redraw();
+}
+
+static void on_char(WPARAM w)
+{
+    size_t n;
+    if (!G.naming)
+        return;
+    n = wcslen(G.name_buf);
+    if (w == '\r') commit_name();
+    else if (w == 0x1b) cancel_name();
+    else if (w == '\b') { if (n) G.name_buf[n - 1] = 0; redraw(); }
+    else if (w >= 32 && w != 127 && !(w >= 0xD800 && w <= 0xDFFF) && n < EB_NAME_MAX) { G.name_buf[n] = (wchar_t)w; G.name_buf[n + 1] = 0; redraw(); }
+}
+
+static LRESULT on_ctlcolor_edit(WPARAM w)
+{
+    const eb_theme *t = theme();
+    SetTextColor((HDC)w, cref(t->fg));
+    SetBkColor((HDC)w, cref(t->chip));
+    if (G.edit_brush) DeleteObject(G.edit_brush);
+    G.edit_brush = CreateSolidBrush(cref(t->chip));
+    return (LRESULT)G.edit_brush;
+}
+
+static void on_audio_event(WPARAM w)
+{
+    if (w == EB_AUDIO_DEVICE_CHANGED) {
+        if (G.prefs.pause_dev && G.app.playing) {
+            set_play(0);
+            say("Paused: the output device changed", 6, 1);
+        } else {
+            say("Audio device changed", 4, 0);
+        }
+    } else if (w == EB_AUDIO_FAILED) {
+        say("Audio unavailable: no output device could be opened (retrying)", 8, 2);
+    } else if (w == EB_AUDIO_STARTED && G.app.toast_level == 2 && !strncmp(G.app.toast, "Audio unavailable", 17)) {
+        G.app.toast[0] = 0;                              /* the error is over: do not leave it on screen */
+        G.app.dirty = 1;
+    }
+    redraw();
+}
+
+static void on_tray(HWND h, LPARAM l)
+{
+    if (LOWORD(l) == WM_LBUTTONUP) {
+        if (IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, SW_HIDE); else show_window();
+    } else if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
+        switch (eb_tray_menu(h, G.app.playing)) {
+        case EB_CMD_OPEN: show_window(); break;
+        case EB_CMD_PLAY: set_play(1); break;
+        case EB_CMD_PAUSE: set_play(0); break;
+        case EB_CMD_QUIT: quit_app(); break;
+        }
+    }
+}
+
+static void on_close(HWND h)
+{
+    if (eb_tray_present()) {
+        ShowWindow(h, SW_HIDE);                      /* keeps playing in the tray; Quit is in the tray menu */
+        save_settings();
+        write_now();
+    } else {
+        quit_app();
+    }
+}
+
+static void on_destroy(HWND h)
+{
+    KillTimer(h, TIMER_TICK);
+    eb_hotkeys_remove(h);
+    eb_smtc_stop();
+    eb_duck_stop();
+    eb_tray_remove(h);
+    SetThreadExecutionState(ES_CONTINUOUS);
+    PostQuitMessage(0);
+}
+
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     switch (m) {
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT:
-        {
-            PAINTSTRUCT ps;
-            HDC dc = BeginPaint(h, &ps);
-            paint(dc);
-            EndPaint(h, &ps);
-        }
-        return 0;
-    case WM_TIMER:
-        if (w == TIMER_TICK)
-            on_tick();
-        else if (w == TIMER_ANIM)
-            anim_step();
-        return 0;
-    case WM_SIZING:
-        {   /* keep the picture's proportions: the height follows the width */
-            RECT *r = (RECT *)l, fr = {0, 0, 0, 0};
-            DWORD style = (DWORD)GetWindowLongPtrW(h, GWL_STYLE), ex = (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE);
-            int ncw, nch, cw, chh;
-            AdjustWindowRectEx(&fr, style, FALSE, ex);
-            ncw = (fr.right - fr.left);
-            nch = (fr.bottom - fr.top);
-            cw = (r->right - r->left) - ncw;
-            if (cw < G.cw / 2) cw = G.cw / 2;
-            chh = (int)((double)cw * G.ch / G.cw + 0.5);
-            if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT) r->left = r->right - (cw + ncw);
-            else r->right = r->left + cw + ncw;
-            if (w == WMSZ_TOP || w == WMSZ_TOPLEFT || w == WMSZ_TOPRIGHT) r->top = r->bottom - (chh + nch);
-            else r->bottom = r->top + chh + nch;
-        }
-        return TRUE;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); paint(dc); EndPaint(h, &ps); return 0; }
+    case WM_TIMER: if (w == TIMER_TICK) on_tick(); else if (w == TIMER_ANIM) anim_step(); return 0;
+    case WM_SIZING: on_sizing(h, w, (RECT *)l); return TRUE;
     case WM_SIZE:
         if (w != SIZE_MINIMIZED) {
             RECT rc;
@@ -1185,327 +1447,61 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             InvalidateRect(h, NULL, FALSE);
         }
         return 0;
-    case WM_GETMINMAXINFO:
-        {
-            MINMAXINFO *mm = (MINMAXINFO *)l;
-            RECT fr = {0, 0, G.cw / 2, G.ch / 2};
-            AdjustWindowRectEx(&fr, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE));
-            mm->ptMinTrackSize.x = fr.right - fr.left;
-            mm->ptMinTrackSize.y = fr.bottom - fr.top;
-        }
-        return 0;
-    case WM_LBUTTONDOWN:
-        {
-            int lx, ly, i;
-            to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
-            SetFocus(h);
-            if (G.edit)
-                end_edit(0);
-            if (G.dlg_user < 0 && phit_at(lx, ly) >= 0) {
-                int pi = phit_at(lx, ly);
-                SetCapture(h);
-                if (G.phits[pi].kind == EB_PH_OPT || G.phits[pi].kind == EB_PH_CUE_PLAY || G.phits[pi].kind == EB_PH_CUE_ADD)
-                    spawn_fx(&G.phits[pi], 1);
-                press_panel(&G.phits[pi], lx, ly);
-                redraw();
-                return 0;
-            }
-            i = hit_at(lx, ly);
-            if (i >= 0) {
-                SetCapture(h);
-                if (G.hits[i].kind == EB_HIT_BTN || G.hits[i].kind == EB_HIT_PRESET || G.hits[i].kind == EB_HIT_PLUS || G.hits[i].kind == EB_HIT_SLEEP_PLAY ||
-                    G.hits[i].kind == EB_HIT_SLEEP_ADD || G.hits[i].kind == EB_HIT_SLEEP_RESET || G.hits[i].kind == EB_HIT_DLG_YES || G.hits[i].kind == EB_HIT_DLG_NO)
-                    spawn_fx(&G.hits[i], 0);
-                else if (G.hits[i].kind == EB_HIT_BAND || G.hits[i].kind == EB_HIT_VOL)
-                    anim_kick();
-                press_hit(&G.hits[i], lx, ly);
-                drag_to(lx, ly);
-                G.mouse_in = 0;
-            } else if (G.naming) {
-                cancel_name();
-            }
-            redraw();
-        }
-        return 0;
-    case WM_MOUSEMOVE:
-        {
-            int lx, ly;
-            TRACKMOUSEEVENT t;
-            to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
-            G.mouse_x = lx; G.mouse_y = ly;
-            if (!G.mouse_in) {
-                ZeroMemory(&t, sizeof t);
-                t.cbSize = sizeof t; t.dwFlags = TME_LEAVE; t.hwndTrack = h;
-                TrackMouseEvent(&t);
-            }
-            G.mouse_in = 1;
-            if (G.drag_band >= 0 || G.drag_vol)
-                drag_to(lx, ly);
-            if (G.drag_slider >= 0)
-                slider_set(G.drag_slider, (lx - EB_VIEW_W - G.slider_x0) / 170.0);
-            redraw();
-        }
-        return 0;
-    case WM_MOUSELEAVE:
-        G.mouse_in = 0;
-        redraw();
-        return 0;
-    case WM_LBUTTONUP:
-        {
-            int was = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
-            G.drag_band = -1;
-            G.drag_vol = 0;
-            G.drag_slider = -1;
-            if (GetCapture() == h)
-                ReleaseCapture();
-            if (was) {
-                save_settings();
-                redraw();
-            }
-        }
-        return 0;
-    case WM_CAPTURECHANGED:
-        G.drag_band = -1;
-        G.drag_vol = 0;
-        G.drag_slider = -1;
-        return 0;
-    case WM_RBUTTONDOWN:
-        {
-            int lx, ly, i;
-            to_logical(GET_X_LPARAM(l), GET_Y_LPARAM(l), &lx, &ly);
-            {
-                int pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
-                if (pi >= 0 && G.phits[pi].kind == EB_PH_CUE_ADD && G.phits[pi].a > 0) {
-                    eb_app_add_cue(&G.app, -G.phits[pi].a);
-                    save_settings();
-                    redraw();
-                    return 0;
-                }
-            }
-            i = hit_at(lx, ly);
-            if (i >= 0 && G.dlg_user < 0 && G.hits[i].kind == EB_HIT_SLEEP_ADD) {       /* right click on +5m ... subtracts */
-                eb_app_add_sleep(&G.app, -G.hits[i].a, now_s());
-                save_settings();
-                redraw();
-            } else if (i >= 0 && G.dlg_user < 0 && G.hits[i].kind == EB_HIT_PRESET && G.hits[i].b == 2 && G.hits[i].a < G.app.n_user) {
-                /* right click on a user preset: always asks first, inside the window */
-                G.dlg_user = G.hits[i].a;
-                snprintf(G.dlg_name, sizeof G.dlg_name, "%s", G.app.user[G.hits[i].a].name);
-                snprintf(G.dlg_text, sizeof G.dlg_text, "Delete \"%s\"? This cannot be undone.", G.dlg_name);
-                G.naming = 0;
-                redraw();
-            }
-        }
-        return 0;
-    case WM_MOUSEWHEEL:
-        {
-            POINT pt;
-            int lx, ly, pi;
-            pt.x = GET_X_LPARAM(l); pt.y = GET_Y_LPARAM(l);
-            ScreenToClient(h, &pt);
-            to_logical(pt.x, pt.y, &lx, &ly);
-            if (G.panel && lx >= EB_VIEW_W) {
-                pi = phit_at(lx, ly);
-                if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
-                    G.log_scroll += GET_WHEEL_DELTA_WPARAM(w) > 0 ? -2 : 2;
-                    if (G.log_scroll < 0) G.log_scroll = 0;
-                } else {
-                    G.scroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
-                    if (G.scroll < 0) G.scroll = 0;
-                    if (G.scroll > G.panel_h - G.ch) G.scroll = G.panel_h - G.ch > 0 ? G.panel_h - G.ch : 0;
-                }
-                redraw();
-                return 0;
-            }
-        }
-        if (!G.naming && G.dlg_user < 0) {
-            eb_app_set_vol(&G.app, G.app.vol + (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 0.03 : -0.03));
-            save_settings();
-            redraw();
-        }
-        return 0;
-    case WM_SETCURSOR:
-        if (LOWORD(l) == HTCLIENT) {
-            POINT p;
-            int lx, ly;
-            GetCursorPos(&p);
-            ScreenToClient(h, &p);
-            to_logical(p.x, p.y, &lx, &ly);
-            int pi = G.dlg_user < 0 ? phit_at(lx, ly) : -1;
-            if (pi >= 0 && (G.phits[pi].kind == EB_PH_LOGO || G.phits[pi].kind == EB_PH_LOG))
-                pi = -1;                      /* the bear is a secret: no hand over it (and the changelog box is not a button) */
-            if (hit_at(lx, ly) >= 0 || pi >= 0) {
-                SetCursor(LoadCursorW(NULL, IDC_HAND));
+    case WM_GETMINMAXINFO: on_getminmax(h, (MINMAXINFO *)l); return 0;
+    case WM_LBUTTONDOWN: on_lbuttondown(h, l); return 0;
+    case WM_MOUSEMOVE: on_mousemove(h, l); return 0;
+    case WM_MOUSELEAVE: G.mouse_in = 0; redraw(); return 0;
+    case WM_LBUTTONUP: on_lbuttonup(h); return 0;
+    case WM_CAPTURECHANGED: end_drag(); return 0;
+    case WM_RBUTTONDOWN: on_rbuttondown(l); return 0;
+    case WM_MOUSEWHEEL: on_mousewheel(h, w, l); return 0;
+    case WM_SETCURSOR: if (LOWORD(l) == HTCLIENT && on_setcursor(h)) return TRUE; break;
+    case WM_KEYDOWN: on_keydown(w); return 0;
+    case WM_CHAR: on_char(w); return 0;
+    case WM_KILLFOCUS: cancel_name(); return 0;
+    case WM_APP + 5: end_edit(0); return 0;                      /* the time entry lost the focus */
+    case WM_CTLCOLOREDIT: return on_ctlcolor_edit(w);
+    case WM_APPCOMMAND: {       /* Windows sends media buttons to the focused window when nobody else takes them */
+        int cmd = GET_APPCOMMAND_LPARAM(l);
+        if (cmd == APPCOMMAND_MEDIA_PLAY_PAUSE || cmd == APPCOMMAND_MEDIA_PLAY || cmd == APPCOMMAND_MEDIA_PAUSE || cmd == APPCOMMAND_MEDIA_STOP) {
+            if (G.prefs.media_keys) {
+                media_command(cmd == APPCOMMAND_MEDIA_PLAY_PAUSE ? MEDIA_TOGGLE : (cmd == APPCOMMAND_MEDIA_PLAY ? MEDIA_PLAY : MEDIA_PAUSE), "WM_APPCOMMAND");
                 return TRUE;
             }
         }
         break;
-    case WM_KEYDOWN:
-        {
-            int ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
-            double vs = ctrl ? 0.01 : (shift ? 0.10 : 0.05), ls = ctrl ? 1.0 : (shift ? 10.0 : 5.0);
-            if (G.dlg_user >= 0) {
-                if (w == VK_ESCAPE) { G.dlg_user = -1; redraw(); }
-                else if (w == 'Y') { eb_app_delete_user(&G.app, G.dlg_name, now_s()); G.dlg_user = -1; save_settings(); redraw(); }
-                return 0;
-            }
-            if (G.naming)
-                return 0;
-            if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
-                toggle_panel(G.panel);
-                redraw();
-                return 0;
-            }
-            if (ctrl && w == 'Q') { quit_app(); return 0; }
-            switch (w) {
-            case VK_SPACE: set_play(!G.app.playing); break;
-            case VK_RIGHT: eb_app_set_vol(&G.app, G.app.vol + vs); break;
-            case VK_LEFT: eb_app_set_vol(&G.app, G.app.vol - vs); break;
-            case VK_UP: eb_app_level(&G.app, 1, ls, now_s()); break;
-            case VK_DOWN: eb_app_level(&G.app, -1, ls, now_s()); break;
-            default: return 0;
-            }
-            save_settings();
-            redraw();
-        }
-        return 0;
-    case WM_CHAR:
-        if (G.naming) {
-            size_t n = wcslen(G.name_buf);
-            if (w == '\r') commit_name();
-            else if (w == 0x1b) cancel_name();
-            else if (w == '\b') { if (n) G.name_buf[n - 1] = 0; redraw(); }
-            else if (w >= 32 && w != 127 && !(w >= 0xD800 && w <= 0xDFFF) && n < EB_NAME_MAX) { G.name_buf[n] = (wchar_t)w; G.name_buf[n + 1] = 0; redraw(); }
-        }
-        return 0;
-    case WM_KILLFOCUS:
-        cancel_name();
-        return 0;
-    case WM_APP + 5:                                    /* the time entry lost the focus */
-        end_edit(0);
-        return 0;
-    case WM_CTLCOLOREDIT:
-        {
-            const eb_theme *t = theme();
-            SetTextColor((HDC)w, cref(t->fg));
-            SetBkColor((HDC)w, cref(t->chip));
-            if (G.edit_brush) DeleteObject(G.edit_brush);
-            G.edit_brush = CreateSolidBrush(cref(t->chip));
-            return (LRESULT)G.edit_brush;
-        }
-    case WM_APPCOMMAND:
-        {   /* second channel for media buttons: Windows sends them to the focused window when nobody else takes them */
-            int cmd = GET_APPCOMMAND_LPARAM(l);
-            double t = now_s();
-            if ((cmd == APPCOMMAND_MEDIA_PLAY_PAUSE || cmd == APPCOMMAND_MEDIA_PLAY || cmd == APPCOMMAND_MEDIA_PAUSE || cmd == APPCOMMAND_MEDIA_STOP) && G.prefs.media_keys) {
-                if (t - G.last_media >= 0.4) {
-                    G.last_media = t;
-                    eb_log("media button through WM_APPCOMMAND: %d", cmd);
-                    if (cmd == APPCOMMAND_MEDIA_PLAY_PAUSE) set_play(!G.app.playing);
-                    else set_play(cmd == APPCOMMAND_MEDIA_PLAY);
-                    redraw();
-                }
-                return TRUE;
-            }
-        }
-        break;
-    case EB_WM_SMTC:
-        {   /* a button of the headphones or of the Windows media controls (a lift-off pause comes this way) */
-            double now = now_s();
-            if (!G.prefs.media_keys || now - G.last_media < 0.4)       /* the same press can arrive on more than one channel */
-                return 0;
-            G.last_media = now;
-            if (w == EB_SMTC_PLAY) set_play(1);
-            else if (w == EB_SMTC_PAUSE || w == EB_SMTC_STOP) set_play(0);
-            redraw();
-        }
+    }
+    case EB_WM_SMTC:            /* a headphone or Windows media-control button; a lift-off pause comes this way */
+        if (w != EB_SMTC_OTHER)
+            media_command(w == EB_SMTC_PLAY ? MEDIA_PLAY : MEDIA_PAUSE, "the media session");
         return 0;
     case WM_HOTKEY:
-        if (w == EB_HK_TOGGLE) set_play(!G.app.playing);
-        else if (w == EB_HK_MEDIA_TOGGLE || w == EB_HK_MEDIA_STOP) {
-            double t = now_s();
-            if (t - G.last_media >= 0.4) {          /* the same press can also arrive through the media session */
-                G.last_media = t;
-                if (w == EB_HK_MEDIA_TOGGLE) set_play(!G.app.playing); else set_play(0);
-            }
-        }
-        redraw();
+        if (w == EB_HK_TOGGLE) { set_play(!G.app.playing); redraw(); }
+        else if (w == EB_HK_MEDIA_TOGGLE) media_command(MEDIA_TOGGLE, "a media key");
+        else if (w == EB_HK_MEDIA_STOP) media_command(MEDIA_PAUSE, "a media key");
         return 0;
-    case WM_AUDIO_EVENT:
-        if (w == EB_AUDIO_DEVICE_CHANGED) {
-            if (G.prefs.pause_dev && G.app.playing) {
-                set_play(0);
-                say("Paused: the output device changed", 6, 1);
-            } else {
-                say("Audio device changed", 4, 0);
-            }
-        } else if (w == EB_AUDIO_FAILED) {
-            say("Audio unavailable: no output device could be opened (retrying)", 8, 2);
-        } else if (w == EB_AUDIO_STARTED && G.app.toast_level == 2 && !strncmp(G.app.toast, "Audio unavailable", 17)) {
-            G.app.toast[0] = 0;                              /* the error is over: do not leave it on screen */
-            G.app.dirty = 1;
-        }
-        redraw();
-        return 0;
-    case EB_WM_EXPORT_PROGRESS:
-        {
-            char t[48];
-            snprintf(t, sizeof t, "Exporting WAV... %d%%", (int)w);
-            say(t, 3, 0);
-        }
-        return 0;
+    case WM_AUDIO_EVENT: on_audio_event(w); return 0;
+    case EB_WM_EXPORT_PROGRESS: { char t[48]; snprintf(t, sizeof t, "Exporting WAV... %d%%", (int)w); say(t, 3, 0); return 0; }
     case EB_WM_EXPORT_DONE:
-        if (w) say("Exported", 8, 0);
-        else {
+        if (w) {
+            say("Exported", 8, 0);
+        } else {
             char t[64];
             snprintf(t, sizeof t, "Export failed (error %lu)", (unsigned long)l);
             say(t, 10, 2);
         }
         return 0;
-    case EB_WM_TRAY:
-        if (LOWORD(l) == WM_LBUTTONUP) {
-            if (IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, SW_HIDE); else show_window();
-        } else if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
-            switch (eb_tray_menu(h, G.app.playing)) {
-            case EB_CMD_OPEN: show_window(); break;
-            case EB_CMD_PLAY: set_play(1); break;
-            case EB_CMD_PAUSE: set_play(0); break;
-            case EB_CMD_QUIT: quit_app(); break;
-            }
-        }
-        return 0;
+    case EB_WM_TRAY: on_tray(h, l); return 0;
     case WM_MOVE:
         if (!IsIconic(h) && !IsZoomed(h)) {
             RECT r;
             if (GetWindowRect(h, &r)) { G.prefs.win_x = r.left; G.prefs.win_y = r.top; G.prefs.has_pos = 1; }
         }
         return 0;
-    case WM_CLOSE:
-        if (eb_tray_present()) {
-            ShowWindow(h, SW_HIDE);                      /* keeps playing in the tray; Quit is in the tray menu */
-            save_settings();
-            write_now();
-            return 0;
-        }
-        quit_app();
-        return 0;
-    case WM_QUERYENDSESSION:
-        return TRUE;
-    case WM_ENDSESSION:
-        if (w) {
-            save_settings();
-            write_now();
-        }
-        return 0;
-    case WM_DESTROY:
-        KillTimer(h, TIMER_TICK);
-        eb_hotkeys_remove(h);
-        eb_smtc_stop();
-        eb_duck_stop();
-        eb_tray_remove(h);
-        SetThreadExecutionState(ES_CONTINUOUS);
-        PostQuitMessage(0);
-        return 0;
+    case WM_CLOSE: on_close(h); return 0;
+    case WM_QUERYENDSESSION: return TRUE;
+    case WM_ENDSESSION: if (w) { save_settings(); write_now(); } return 0;
+    case WM_DESTROY: on_destroy(h); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }

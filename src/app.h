@@ -35,7 +35,6 @@ typedef struct {
     eb_dip dips[EB_MAX_DIPS]; int n_dips;
     eb_rng rng;
     char toast[96]; int toast_level; double toast_until;
-    int trim_dirty;                 /* unused since b2: the engine follows the loudness itself; kept so older callers compile */
     int glide_on;                   /* option: smooth transitions */
     int loud_on;                    /* option: even out the loudness the ear hears between presets */
     int gl_on; double gl_dur, gl_t0, gl_old[EB_BANDS], goal[EB_BANDS];   /* band glide: db moves from gl_old to goal */

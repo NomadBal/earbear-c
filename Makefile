@@ -5,18 +5,17 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.1.0.0-b12
+VERSION  := 0.1.0.0-b13
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build
 
 WARN     := -Wall -Wextra -Wshadow
-WINFLAGS := -O2 -s $(WARN) -municode -mwindows -static -DEB_VERSION=\"$(VERSION)\"
 SRC_CORE := src/duck.c src/bear.c src/panel.c src/gfx.c src/rng.c src/fft.c src/engine.c src/app.c src/theme.c src/canvas.c src/view.c src/settings.c src/wavfile.c
 SRC_WIN  := src/duck_win.c src/smtc.c src/paths.c src/log.c src/win_text.c src/audio.c src/hotkeys.c src/tray.c src/export.c src/main.c
 TESTS    := $(wildcard tests/test_*.c)
 
-.PHONY: test exe clean check-gfx check-engine
+.PHONY: test exe clean check-gfx check-engine fuzz
 
 # every test file has its own main(); parse_cases.py feeds test_app with the answers of the Python parse_minutes
 test:
@@ -29,14 +28,30 @@ test:
 		else $(OUT)/$$(basename $$t .c); fi; \
 	done
 
-exe: $(OUT)/earbear.res.o
-	$(CC_WIN) -std=gnu11 $(WINFLAGS) -o $(OUT)/earbearc-$(VERSION).exe $(SRC_CORE) $(SRC_WIN) $(OUT)/earbear.res.o \
+# The sound code runs 20 times a second on every block, so it is built for speed (-O2); everything else for size (-Os, about 8% smaller exe).
+FAST     := engine fft rng gfx canvas
+WINOBJ   := $(patsubst src/%.c,$(OUT)/win/%.o,$(SRC_CORE) $(SRC_WIN))
+CFLAGS_W := -std=gnu11 $(WARN) -municode -mwindows -DEB_VERSION=\"$(VERSION)\"
+
+$(OUT)/win/%.o: src/%.c $(wildcard src/*.h)
+	@mkdir -p $(OUT)/win
+	$(CC_WIN) $(CFLAGS_W) $(if $(filter $*,$(FAST)),-O2,-Os) -c -o $@ $<
+
+exe: $(WINOBJ) $(OUT)/earbear.res.o
+	$(CC_WIN) -s -municode -mwindows -static -o $(OUT)/earbearc-$(VERSION).exe $(WINOBJ) $(OUT)/earbear.res.o \
 		-lole32 -loleaut32 -luuid -lwinmm -lgdi32 -luser32 -lshell32 -ladvapi32 -ldwmapi -lcomdlg32 -lm
 
-$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico CHANGELOG.txt
+$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest res/earbear-small.ico CHANGELOG.txt
 	@mkdir -p $(OUT)
 	printf '#define EB_VERSION_STR "%s"\n#define EB_ORIG_NAME "earbearc-%s.exe"\n' '$(VERSION)' '$(VERSION)' > $(OUT)/version.inc
 	$(WINDRES) -I $(OUT) -I res -O coff -o $@ res/earbear.rc
+
+# Monkey test: random and hostile input on settings, app actions, engine and drawing (ASan + UBSan). make fuzz SEEDS="1 2 3" (each seed about 5 minutes)
+SEEDS ?= 1
+fuzz:
+	@mkdir -p $(OUT)
+	gcc -std=gnu11 $(WARN) -g -O1 -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=undefined,float-cast-overflow -o $(OUT)/fuzz_monkey tests/fuzz_monkey.c $(SRC_CORE) -lm
+	@for s in $(SEEDS); do $(OUT)/fuzz_monkey $$s 1 || exit 1; done
 
 check-gfx:
 	@mkdir -p $(OUT)/gfxdump

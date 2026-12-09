@@ -6,8 +6,6 @@
 #include <string.h>
 #include "settings.h"
 
-static double clampd(double v, double lo, double hi) { return !(v >= lo) ? lo : (v > hi ? hi : v); }
-
 void eb_prefs_default(eb_prefs *p)
 {
     memset(p, 0, sizeof *p);
@@ -41,19 +39,19 @@ static void parse_layers(const char *key, const char *val, eb_binaural *bin, eb_
 {
     double v[8];
     if (!strcmp(key, "bin") && read_list(val, v, 4) == 4) {
-        bin->on = v[0] != 0; bin->carrier = clampd(v[1], 40, 1000); bin->beat = clampd(v[2], 0.5, 40); bin->level = clampd(v[3], -60, 0);
+        bin->on = v[0] != 0; bin->carrier = eb_clamp(v[1], 40, 1000); bin->beat = eb_clamp(v[2], 0.5, 40); bin->level = eb_clamp(v[3], -60, 0);
     } else if (!strcmp(key, "sw") && read_list(val, v, 3) == 3) {
-        sw->on = v[0] != 0; sw->depth = clampd(v[1], 0, 1); sw->period = clampd(v[2], 2, 60);
+        sw->on = v[0] != 0; sw->depth = eb_clamp(v[1], 0, 1); sw->period = eb_clamp(v[2], 2, 60);
     } else if (!strcmp(key, "rh") && read_list(val, v, 7) == 7) {
-        rh->on = v[0] != 0; rh->pattern = (int)clampd(v[1], 0, 6); rh->bpm = clampd(v[2], 5, 240); rh->drops = clampd(v[3], 0, 300);
-        rh->tone = clampd(v[4], 30, 8000); rh->decay = clampd(v[5], 2, 600); rh->level = clampd(v[6], -60, 0);
+        rh->on = v[0] != 0; rh->pattern = (int)eb_clamp(v[1], 0, 6); rh->bpm = eb_clamp(v[2], 5, 240); rh->drops = eb_clamp(v[3], 0, 300);
+        rh->tone = eb_clamp(v[4], 30, 8000); rh->decay = eb_clamp(v[5], 2, 600); rh->level = eb_clamp(v[6], -60, 0);
     } else if (!strcmp(key, "anim") && read_list(val, v, 7) == 7) {
-        an->on = v[0] != 0; an->wave = v[1] != 0; an->depth = clampd(v[2], 1, 30); an->count = (int)clampd(v[3], 1, 10);
-        an->speed = clampd(v[4], 0.2, 5); an->down = v[5] != 0; an->up = v[6] != 0;
+        an->on = v[0] != 0; an->wave = v[1] != 0; an->depth = eb_clamp(v[2], 1, 30); an->count = (int)eb_clamp(v[3], 1, 10);
+        an->speed = eb_clamp(v[4], 0.2, 5); an->down = v[5] != 0; an->up = v[6] != 0;
         if (!an->down && !an->up)
             an->down = 1;
     } else if (!strcmp(key, "width") && read_list(val, v, 1) == 1) {
-        *width = clampd(v[0], 0, 2.5);
+        *width = eb_clamp(v[0], 0, 2.5);
     }
 }
 
@@ -90,31 +88,36 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
             while (kl > 0 && isspace((unsigned char)key[kl - 1]))
                 key[--kl] = 0;
         }
-        if (!strcmp(key, "volume")) a->vol = clampd(atof(val), 0, 1);
-        else if (!strcmp(key, "bands") && read_list(val, v, EB_BANDS) == EB_BANDS) { int i; for (i = 0; i < EB_BANDS; i++) a->db[i] = clampd(v[i], EB_DB_MIN, 0); }
-        else if (!strcmp(key, "preset")) snprintf(a->cur, sizeof a->cur, "%s", val);
-        else if (!strcmp(key, "sleep_minutes")) a->sleep_minutes = (int)clampd(atof(val), 1, 720);
+        if (!strcmp(key, "volume")) a->vol = eb_clamp(atof(val), 0, 1);
+        else if (!strcmp(key, "bands") && read_list(val, v, EB_BANDS) == EB_BANDS) { int i; for (i = 0; i < EB_BANDS; i++) a->db[i] = eb_clamp(v[i], EB_DB_MIN, 0); }
+        else if (!strcmp(key, "preset")) {
+            size_t k;
+            snprintf(a->cur, sizeof a->cur, "%s", val);
+            for (k = strlen(a->cur); k > 0 && isspace((unsigned char)a->cur[k - 1]); k--)      /* the cut to 16 bytes may leave a space at the end */
+                a->cur[k - 1] = 0;
+        }
+        else if (!strcmp(key, "sleep_minutes")) a->sleep_minutes = (int)eb_clamp(atof(val), 1, 720);
         else if (!strcmp(key, "fade")) a->fade_on = atoi(val) != 0;
         else if (!strcmp(key, "wind_down")) a->wind_on = atoi(val) != 0;
         else if (!strcmp(key, "duck")) a->duck = atoi(val) != 0;
         else if (!strcmp(key, "glide")) a->glide_on = atoi(val) != 0;
         else if (!strcmp(key, "loudness")) a->loud_on = atoi(val) != 0;
         else if (!strcmp(key, "chime_on")) a->cue_on = atoi(val) != 0;
-        else if (!strcmp(key, "chime_every")) a->cue_every_min = (int)clampd(atof(val), 1, 240);
-        else if (!strcmp(key, "chime_kind")) a->chime_kind = (int)clampd(atof(val), 0, 3);
+        else if (!strcmp(key, "chime_every")) a->cue_every_min = (int)eb_clamp(atof(val), 1, 240);
+        else if (!strcmp(key, "chime_kind")) a->chime_kind = (int)eb_clamp(atof(val), 0, 3);
         else if (!strcmp(key, "theme")) { p->theme_mode = !strcmp(val, "light") ? 1 : (!strcmp(val, "auto") ? 3 : (!strcmp(val, "oled") ? 2 : 0)); p->light = p->theme_mode == 1; }
         else if (!strcmp(key, "autostart")) p->autostart = atoi(val) != 0;
         else if (!strcmp(key, "debug")) p->debug = atoi(val) != 0;
         else if (!strcmp(key, "pause_on_device_change")) p->pause_dev = atoi(val) != 0;
-        else if (!strcmp(key, "sections")) p->open = (unsigned)clampd(atof(val), 0, 511);
+        else if (!strcmp(key, "sections")) p->open = (unsigned)eb_clamp(atof(val), 0, 511);
         else if (!strcmp(key, "advanced")) p->advx = atoi(val) != 0;
-        else if (!strcmp(key, "topmost")) p->topmost = (int)clampd(atof(val), 0, 2);
+        else if (!strcmp(key, "topmost")) p->topmost = (int)eb_clamp(atof(val), 0, 2);
         else if (!strcmp(key, "tray")) p->tray = atoi(val) != 0;
         else if (!strcmp(key, "media_keys")) p->media_keys = atoi(val) != 0;
-        else if (!strcmp(key, "awake")) p->awake = (int)clampd(atof(val), 0, 2);
-        else if (!strcmp(key, "hotkey")) p->hotkey = (int)clampd(atof(val), 0, 3);
+        else if (!strcmp(key, "awake")) p->awake = (int)eb_clamp(atof(val), 0, 2);
+        else if (!strcmp(key, "hotkey")) p->hotkey = (int)eb_clamp(atof(val), 0, 3);
         else if (!strcmp(key, "export_min")) { int m = atoi(val); p->export_min = m == 5 || m == 30 ? m : 10; }
-        else if (!strcmp(key, "window") && read_list(val, v, 2) == 2) { p->win_x = (int)clampd(v[0], -32000, 32000); p->win_y = (int)clampd(v[1], -32000, 32000); p->has_pos = 1; }
+        else if (!strcmp(key, "window") && read_list(val, v, 2) == 2) { p->win_x = (int)eb_clamp(v[0], -32000, 32000); p->win_y = (int)eb_clamp(v[1], -32000, 32000); p->has_pos = 1; }
         else if (!strncmp(key, "user.", 5)) {
             int idx = atoi(key + 5);
             const char *sub = strchr(key + 5, '.');
@@ -138,7 +141,7 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
                 snprintf(a->user[idx].name, sizeof a->user[idx].name, "%s", val);
             } else if (!strcmp(sub, "bands") && read_list(val, v, EB_BANDS) == EB_BANDS) {
                 int i;
-                for (i = 0; i < EB_BANDS; i++) a->user[idx].db[i] = clampd(v[i], EB_DB_MIN, 0);
+                for (i = 0; i < EB_BANDS; i++) a->user[idx].db[i] = eb_clamp(v[i], EB_DB_MIN, 0);
                 dbs_set[idx] = 1;
             } else {
                 parse_layers(sub, val, &a->user[idx].bin, &a->user[idx].sw, &a->user[idx].rh, &a->user[idx].anim, &a->user[idx].width);
@@ -159,7 +162,7 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
         }
         a->n_user = k;
     }
-    a->trim_dirty = a->dirty = 1;
+    a->dirty = 1;
 }
 
 static size_t put(char *buf, size_t cap, size_t pos, const char *fmt, ...);

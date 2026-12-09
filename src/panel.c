@@ -57,7 +57,7 @@ static const struct { double lo, hi; int log; } SL[EB_SL_COUNT] = {
 
 double eb_slider_value(int id, double t)
 {
-    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    t = eb_clamp(t, 0, 1);
     return SL[id].log ? SL[id].lo * pow(SL[id].hi / SL[id].lo, t) : SL[id].lo + t * (SL[id].hi - SL[id].lo);
 }
 
@@ -566,7 +566,7 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     vk_ripples(&c, st->fx, st->n_fx, 0, 0);
     if (st->growing) {                  /* the whole panel, controls included, is shown at once through a window that grows from the button */
         const double pw = EB_PANEL_W, l0 = 4, t0 = st->grow_oy - 15, r0 = 34, b0 = st->grow_oy + 15, l1 = 4, t1 = EB_PANEL_MARGIN,
-                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = st->grow_e;
+                     r1 = pw - EB_PANEL_MARGIN, b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0);
         int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
         if (x0 < 0) x0 = 0;
         if (y0 < 0) y0 = 0;

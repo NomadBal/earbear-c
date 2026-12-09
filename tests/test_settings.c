@@ -118,6 +118,20 @@ int main(void)
         memcpy(s, pcm, 12);          /* little-endian host in the tests */
         CHECK(s[0] == 0 && s[1] == 32767 && s[2] == -32767 && s[3] == 32767 && s[4] == -32768 && s[5] == 16383, "pcm values %d %d %d %d %d %d", s[0], s[1], s[2], s[3], s[4], s[5]);
     }
+    {   /* found by the monkey test: a preset name cut at 16 bytes can end in a space, which the next read would strip */
+        static const char txt[] = "preset=abcdefghijklmno\x0bxyz\n";
+        char out1[4096], out2[4096];
+        eb_app a1, a2;
+        eb_prefs p1, p2;
+        size_t n1, n2;
+        eb_app_init(&a1, 0, 1); eb_prefs_default(&p1);
+        eb_settings_parse(txt, sizeof txt - 1, &a1, &p1);
+        n1 = eb_settings_format(&a1, &p1, out1, sizeof out1);
+        eb_app_init(&a2, 0, 1); eb_prefs_default(&p2);
+        eb_settings_parse(out1, n1, &a2, &p2);
+        n2 = eb_settings_format(&a2, &p2, out2, sizeof out2);
+        CHECK(n1 == n2 && !memcmp(out1, out2, n1), "settings with a cut preset name round-trip");
+    }
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

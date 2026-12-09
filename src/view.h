@@ -15,8 +15,6 @@
 #define EB_BAND_DX 67
 #define EB_BAND_TOP 88          /* knob y at 0 dB; -60 dB is at EB_BAND_BOT */
 #define EB_BAND_BOT 240
-#define EB_VOL_X0 220           /* volume track, left and right end */
-#define EB_VOL_X1 640
 
 enum { EB_HIT_BAND, EB_HIT_VOL, EB_HIT_BTN, EB_HIT_PRESET, EB_HIT_TRASH, EB_HIT_PLUS, EB_HIT_SLEEP_PLAY, EB_HIT_SLEEP_ADD,
        EB_HIT_SLEEP_RESET, EB_HIT_CLOCK, EB_HIT_DLG_YES, EB_HIT_DLG_NO };
@@ -52,7 +50,6 @@ typedef struct {
     const char *toast; int toast_level; /* 0 info, 1 warning, 2 error */
     const char *msg; eb_rgb msg_col;    /* feedback under the sleep timer title (may hold '\n') */
     const char *tip; int tip_x0, tip_y0, tip_w;     /* tooltip box (left edge, top, width) */
-    int squash;                         /* unused since b6, see squash_u */
     double squash_u[EB_BANDS + 1];      /* how far each knob is squashed, 0..1 in steps of 1/8 (index EB_BANDS = the volume knob) */
     const struct eb_fx *fx; int n_fx;   /* press ripples to draw on top (window coordinates) */
     const char *dlg_title, *dlg_text, *dlg_yes;     /* a question box drawn inside the window (NULL title = none); while it is open the

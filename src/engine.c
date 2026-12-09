@@ -50,14 +50,12 @@ struct eb_engine {
     double th_pan[4], th_gain[4];
 };
 
-static double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
-
 double eb_low_boost(double f)
 {
     double f2 = f * f, frac = 0.3, cap = 8.0, ra, a;
     ra = pow(12194.0, 2) * f2 * f2 / ((f2 + 20.6 * 20.6) * sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) * (f2 + pow(12194.0, 2)));
     a = 20 * log10(ra > 1e-12 ? ra : 1e-12) + 2.0;
-    return pow(10.0, clampd(-frac * a, 0.0, cap) / 20);
+    return pow(10.0, eb_clamp(-frac * a, 0.0, cap) / 20);
 }
 
 static void dbv(const double *in, double *out)
@@ -123,7 +121,7 @@ static double trim_of(eb_engine *e, const double *db, int loud)
     double p = fmax(power(e, db, 0.0), 1e-9), t = sqrt(e->ref / p);
     if (loud) {
         double pa = fmax(power_a(e, db), 1e-12), diff = 10.0 * log10(e->ref_a / pa) - 10.0 * log10(e->ref / p);
-        t *= pow(10.0, (diff < 0 ? clampd(diff, -9.0, 0.0) : clampd(0.8 * diff, 0.0, 2.0)) / 20.0);
+        t *= pow(10.0, (diff < 0 ? eb_clamp(diff, -9.0, 0.0) : eb_clamp(0.8 * diff, 0.0, 2.0)) / 20.0);
     }
     return fmin(10.0, t);
 }
@@ -206,7 +204,7 @@ static int setup(eb_engine *e, int fs)
         double f = (double)k * fs / N;
         f = f > 1.0 ? f : 1.0;
         e->lf[k] = log2(f);
-        e->shape[k] = pow(clampd(f / 20, 0, 1), 2.0) / sqrt(1 + pow(f / 19000, 8.0));
+        e->shape[k] = pow(eb_clamp(f / 20, 0, 1), 2.0) / sqrt(1 + pow(f / 19000, 8.0));
     }
     for (k = 0; k < N; k++)
         e->win[k] = sin(M_PI * (k + 0.5) / N);
@@ -840,10 +838,38 @@ static void safe(eb_engine *e, double h[2][H], double level)
  * sounding, block by block, and applied on its own, not through the slow volume smoothing. With a preset gliding in, the level then
  * follows the spectrum all the way instead of lagging behind it (the Python engine, which sets the trim at once and lets the level catch
  * up, can overshoot by several dB on some changes). In steady state the result is the same as before. */
-int eb_engine_step(eb_engine *e, const eb_engine_params *p, float *out)
+/* The engine never trusts its caller: every parameter is brought into its documented range here, once, with NaN landing on the quiet side.
+ * The interface already clamps, but a wrong value must never reach the speakers as noise or as a crash. */
+static void clean_params(eb_engine_params *c, const eb_engine_params *p)
+{
+    int i;
+    *c = *p;
+    for (i = 0; i < EB_BANDS; i++)
+        c->target_db[i] = eb_clamp(p->target_db[i], EB_DB_OFF, 0.0);
+    c->vol = eb_clamp(p->vol, 0.0, 1.0);
+    c->width = eb_clamp(p->width, 0.0, 2.5);
+    c->tape = eb_clamp(p->tape, -1.0, 1.0);
+    c->wind = eb_clamp(p->wind, 0.0, 1.0);
+    c->bin.carrier = eb_clamp(p->bin.carrier, 40, 1000);
+    c->bin.beat = eb_clamp(p->bin.beat, 0.5, 40);
+    c->bin.level = eb_clamp(p->bin.level, -60, 0);
+    c->sw.depth = eb_clamp(p->sw.depth, 0, 1);
+    c->sw.period = eb_clamp(p->sw.period, 2, 60);
+    c->rh.pattern = (int)eb_clamp(p->rh.pattern, 0, EB_RH_STORM);
+    c->rh.bpm = eb_clamp(p->rh.bpm, 5, 240);
+    c->rh.drops = eb_clamp(p->rh.drops, 0, 300);
+    c->rh.tone = eb_clamp(p->rh.tone, 30, 8000);
+    c->rh.decay = eb_clamp(p->rh.decay, 2, 600);
+    c->rh.level = eb_clamp(p->rh.level, -60, 0);
+}
+
+int eb_engine_step(eb_engine *e, const eb_engine_params *caller, float *out)
 {
     double mt, mn, dn, ramp, duck, cue[H], tn, trim_ramp;
     int i, chime, has_cue;
+    eb_engine_params clean;
+    const eb_engine_params *p = &clean;
+    clean_params(&clean, caller);
     mt = p->playing ? RMS_MAX * p->vol * p->vol * p->wind : 0.0;
     if (mt == 0 && e->mcur < 1e-5) {
         e->mcur = 0.0;

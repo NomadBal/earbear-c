@@ -3,6 +3,13 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.1.0.0-b13
+-----------
+- Smaller: 286 KB instead of 354 KB (the program icon keeps the sizes up to 64 px, the full-size icon stays in assets/ for GitHub).
+- Robustness: after thousands of random and hostile inputs (settings file, actions, sound parameters, drawing) every found problem is fixed:
+  a broken value can no longer reach the speakers as noise, overflow a counter, or push a slider out of range.
+- Code cleaned up (window messages split into small functions, one clamp, one media-button debounce).
+
 0.1.0.0-b12
 -----------
 - Storm thunder: five different booms, random strength (many soft, some medium, a few much louder), random position, 2 to 7 s apart.

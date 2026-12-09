@@ -1,7 +1,7 @@
 #include <winver.h>
 #include "version.inc"
 
-1 ICON "assets/earbear.ico"
+1 ICON "res/earbear-small.ico"
 2 RCDATA "CHANGELOG.txt"
 1 24 "res/earbear.manifest"
 

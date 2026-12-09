@@ -43,8 +43,6 @@ static const builtin BUILTIN[] = {
 #undef M
 #define N_BUILTIN ((int)(sizeof BUILTIN / sizeof BUILTIN[0]))
 
-static double clampd(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
-
 static void def_layers(eb_app *a)
 {
     a->bin.on = 0; a->bin.carrier = 220.0; a->bin.beat = 10.0; a->bin.level = -22.0;
@@ -85,7 +83,7 @@ void eb_app_init(eb_app *a, double now, uint64_t seed)
     a->last_sec = -1;
     a->cue_every_min = 30;
     a->focus_f = 1000.0; a->focus_slope = 24.0; a->cycle_every = 120; a->t_alt = now;
-    a->dirty = a->trim_dirty = 1;
+    a->dirty = 1;
 }
 
 void eb_app_say(eb_app *a, const char *text, double secs, int level, double now)
@@ -103,7 +101,7 @@ void eb_app_settle(eb_app *a)
     if (a->gl_on) {
         memcpy(a->db, a->goal, sizeof a->db);
         a->gl_on = 0;
-        a->trim_dirty = a->dirty = 1;
+        a->dirty = 1;
     }
 }
 
@@ -130,7 +128,7 @@ static void apply(eb_app *a, const char *name, const double *vals, int reset, do
         a->gl_on = 0;
     }
     snprintf(a->cur, sizeof a->cur, "%s", name ? name : "");
-    a->trim_dirty = a->dirty = 1;
+    a->dirty = 1;
 }
 
 int eb_app_use_preset(eb_app *a, const char *name, double now)
@@ -140,10 +138,7 @@ int eb_app_use_preset(eb_app *a, const char *name, double now)
         if (!strcmp(BUILTIN[i].name, name)) {
             apply(a, name, BUILTIN[i].db, 1, now);
             if (BUILTIN[i].has_sw) a->sw = BUILTIN[i].sw;
-            if (BUILTIN[i].has_rh) {
-                a->rh = BUILTIN[i].rh;
-                a->rh.bpm = BUILTIN[i].rh.bpm;
-            }
+            if (BUILTIN[i].has_rh) a->rh = BUILTIN[i].rh;
             return 0;
         }
     }
@@ -172,7 +167,7 @@ void eb_app_randomize(eb_app *a, double now)
     double d[EB_BANDS];
     int i;
     for (i = 0; i < EB_BANDS; i++)
-        d[i] = clampd(-3.0 * i + eb_rng_uniform(&a->rng, -14, 6), MINDB, 0.0);
+        d[i] = eb_clamp(-3.0 * i + eb_rng_uniform(&a->rng, -14, 6), MINDB, 0.0);
     apply(a, "Random", d, 1, now);
 }
 
@@ -197,13 +192,13 @@ void eb_app_level(eb_app *a, int dir, double size, double now)
         for (i = 0; i < EB_BANDS; i++)
             live[i] = 1;
     for (i = 0; i < EB_BANDS; i++)
-        d[i] = live[i] ? clampd(g[i] + step, MINDB, 0.0) : MINDB;
+        d[i] = live[i] ? eb_clamp(g[i] + step, MINDB, 0.0) : MINDB;
     apply(a, NULL, d, 0, now);
 }
 
 void eb_app_set_vol(eb_app *a, double v)
 {
-    a->vol = clampd(v, 0.0, 1.0);
+    a->vol = eb_clamp(v, 0.0, 1.0);
     a->dirty = 1;
 }
 
@@ -212,10 +207,10 @@ void eb_app_set_band(eb_app *a, int band, double db)
     if (band < 0 || band >= EB_BANDS)
         return;
     eb_app_settle(a);                       /* a hand drag wins over a glide: the other bands stay where the glide had them */
-    a->db[band] = clampd(db, MINDB, 0.0);
+    a->db[band] = eb_clamp(db, MINDB, 0.0);
     a->cur[0] = 0;
     a->cycle = 0;
-    a->trim_dirty = a->dirty = 1;
+    a->dirty = 1;
 }
 
 void eb_app_set_play(eb_app *a, int playing)
@@ -232,7 +227,6 @@ void eb_app_toggle_anim(eb_app *a)
     a->anim.on = !a->anim.on;
     a->n_dips = 0;
     memset(a->mod, 0, sizeof a->mod);
-    a->trim_dirty = 1;
     a->dirty = 1;
 }
 
@@ -242,10 +236,13 @@ void eb_app_toggle_sleep(eb_app *a, double now)
     a->dirty = 1;
 }
 
+/* minutes + delta, kept between 1 and 720 whatever the delta */
+static int add_minutes(int minutes, int delta) { return (int)eb_clamp((double)minutes + delta, 1, 720); }
+
 void eb_app_add_sleep(eb_app *a, int minutes, double now)
 {
-    int m = a->sleep_minutes + minutes;
-    a->sleep_minutes = m < 1 ? 1 : (m > 720 ? 720 : m);
+    a->sleep_minutes = add_minutes(a->sleep_minutes, minutes);
+    minutes = (int)eb_clamp(minutes, -1000, 1000);
     if (a->timer_end >= 0)
         a->timer_end = fmax(now + 60.0, a->timer_end + minutes * 60.0);
     a->dirty = 1;
@@ -365,8 +362,8 @@ void eb_app_set_focus(eb_app *a, double freq, double slope, double now)
     static const double F[EB_BANDS] = {32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
     double d[EB_BANDS];
     int i;
-    a->focus_f = clampd(freq, 40.0, 12000.0);
-    a->focus_slope = clampd(slope, 12.0, 36.0);
+    a->focus_f = eb_clamp(freq, 40.0, 12000.0);
+    a->focus_slope = eb_clamp(slope, 12.0, 36.0);
     for (i = 0; i < EB_BANDS; i++)
         d[i] = fmax(MINDB, -a->focus_slope * fabs(log2(F[i] / a->focus_f)));
     apply(a, "Focus", d, 0, now);
@@ -404,8 +401,7 @@ void eb_app_toggle_cue(eb_app *a)
 
 void eb_app_add_cue(eb_app *a, int minutes)
 {
-    int m = a->cue_every_min + minutes;
-    a->cue_every_min = m < 1 ? 1 : (m > 720 ? 720 : m);
+    a->cue_every_min = add_minutes(a->cue_every_min, minutes);
     a->cue_acc = 0.0;
     a->dirty = 1;
 }
@@ -521,7 +517,7 @@ static double wind_gain(const eb_app *a, double now)
 {
     double len = a->timer_len;
     if (a->wind_on && a->timer_end >= 0 && len > WIND_MIN) {
-        double f = clampd((a->timer_end - now) / (WIND_PART * len), 0.0, 1.0);
+        double f = eb_clamp((a->timer_end - now) / (WIND_PART * len), 0.0, 1.0);
         return f * f;
     }
     return 1.0;
@@ -530,19 +526,19 @@ static double wind_gain(const eb_app *a, double now)
 int eb_app_tick(eb_app *a, double now, double dt)
 {
     int ev = 0, i;
+    dt = eb_clamp(dt, 0.0, 86400.0);                   /* a step is never negative, and a day is the most a sleep can skip */
     if (a->timer_end != a->te_seen) {                  /* the timer was started, extended or retyped: its length from now */
         a->te_seen = a->timer_end;
         a->timer_len = a->timer_end >= 0 ? a->timer_end - now : 0.0;
     }
     if (a->gl_on) {
-        double u = (now - a->gl_t0) / a->gl_dur, k;
+        double u = eb_clamp((now - a->gl_t0) / a->gl_dur, 0.0, 1.0), k;      /* a clock that steps back must not overshoot the bands */
         if (u >= 1.0) {
             eb_app_settle(a);
         } else {
             k = u * u * (3 - 2 * u);
             for (i = 0; i < EB_BANDS; i++)
                 a->db[i] = a->gl_old[i] + (a->goal[i] - a->gl_old[i]) * k;
-            a->trim_dirty = 1;              /* the master level follows the spectrum while it moves */
             a->dirty = 1;
         }
     }
@@ -608,7 +604,6 @@ int eb_app_tick(eb_app *a, double now, double dt)
             for (i = 0; i < EB_BANDS; i++)
                 a->mod[i] = a->anim.depth * exp(-((i - p) * (i - p)) / 2.6);
         }
-        a->trim_dirty = 1;
         a->dirty = 1;
     } else {
         int any = 0;
@@ -617,7 +612,7 @@ int eb_app_tick(eb_app *a, double now, double dt)
         if (any) {
             memset(a->mod, 0, sizeof a->mod);
             a->n_dips = 0;
-            a->trim_dirty = a->dirty = 1;
+            a->dirty = 1;
         }
     }
     if (a->toast[0] && now > a->toast_until) {
@@ -625,7 +620,7 @@ int eb_app_tick(eb_app *a, double now, double dt)
         a->dirty = 1;
     }
     if (a->timer_end >= 0) {
-        int s = (int)(a->timer_end - now);
+        int s = eb_secs(a->timer_end - now);
         if (s != a->last_sec) {
             a->last_sec = s;
             a->dirty = 1;
@@ -640,7 +635,7 @@ double eb_app_shown_db(const eb_app *a, int i)
     double v = a->db[i];
     if (a->anim.on && a->playing && v > MINDB)
         v += a->mod[i];
-    return clampd(v, MINDB, 0.0);
+    return eb_clamp(v, MINDB, 0.0);
 }
 
 /* ---- views ---- */
@@ -661,7 +656,7 @@ void eb_app_view_state(const eb_app *a, double now, const eb_theme *th, eb_view_
         snprintf(st->user[i], sizeof st->user[i], "%s", a->user[i].name);
     st->cur_preset = a->cur[0] ? a->cur : NULL;
     st->anim_on = a->anim.on;
-    st->timer_secs = a->timer_end >= 0 ? (int)fmax(0.0, a->timer_end - now) : -1;
+    st->timer_secs = a->timer_end >= 0 ? eb_secs(fmax(0.0, a->timer_end - now)) : -1;
     st->sleep_minutes = a->sleep_minutes;
     st->toast = a->toast[0] ? a->toast : NULL;
     st->toast_level = a->toast_level;

@@ -300,7 +300,6 @@ void eb_view_state_default(eb_view_state *st, const eb_theme *th)
     st->vol = 0.35;
     st->timer_secs = -1;
     st->sleep_minutes = 60;
-    st->squash = -1;
     memset(st->squash_u, 0, sizeof st->squash_u);
     st->msg_col = th->red;
     {
@@ -406,9 +405,7 @@ static int player(const ctx *c, const eb_view_state *st)
     volume_row(c, W / 2.0, 396, 210, st->vol, 1, st, st->squash_u[EB_BANDS]);
 
     /* preset chips */
-    for (i = 0; i < EB_PRESETS_N + 1; i++) {      /* 13 names then Sweep: EB_PRESET_NAMES already ends with Sweep */
-        if (i >= EB_PRESETS_N)
-            break;
+    for (i = 0; i < EB_PRESETS_N; i++) {          /* EB_PRESET_NAMES ends with Sweep */
         memset(&items[n], 0, sizeof items[n]);
         items[n].text = EB_PRESET_NAMES[i];
         items[n].state = st->cur_preset && !strcmp(st->cur_preset, EB_PRESET_NAMES[i]);

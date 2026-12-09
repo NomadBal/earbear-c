@@ -143,6 +143,25 @@ int main(void)
         { int pat; for (pat = 0; pat <= 6; pat++) { p.rh.pattern = pat; for (b = 0; b < 20; b++) CHECK(eb_engine_step(e, &p, o1) >= 0, "pattern %d", pat); } }
         eb_engine_free(e); eb_engine_free(e2);
     }
+    /* found by the monkey test: whatever the caller passes, the output is finite and never above full scale */
+    {
+        eb_engine *e = eb_engine_new(44100, 5);
+        static float out[EB_HOP * 2];
+        eb_engine_params p;
+        int b, i, bad = 0;
+        memset(&p, 0, sizeof p);
+        for (b = 0; b < EB_BANDS; b++) p.target_db[b] = b % 2 ? NAN : 1e300;
+        p.vol = NAN; p.width = INFINITY; p.tape = -INFINITY; p.wind = NAN; p.playing = 1;
+        p.rh.on = 1; p.rh.pattern = 2147483647; p.rh.bpm = 1e300; p.rh.drops = NAN; p.rh.tone = -1e300; p.rh.decay = 0;
+        p.bin.on = 1; p.bin.carrier = NAN; p.bin.beat = INFINITY; p.sw.on = 1; p.sw.period = NAN;
+        for (b = 0; b < 3; b++) {
+            eb_engine_step(e, &p, out);
+            for (i = 0; i < EB_HOP * 2; i++)
+                if (!isfinite(out[i]) || fabsf(out[i]) > 1.0f) bad++;
+        }
+        CHECK(bad == 0, "hostile engine parameters give %d bad samples", bad);
+        eb_engine_free(e);
+    }
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
