@@ -30,7 +30,6 @@ enum { EB_OPT_FOCUS_W, EB_OPT_SPREAD, EB_OPT_PITCH, EB_OPT_CYCLE, EB_OPT_CYCLE_E
        EB_OPT_ANIM_COUNT, EB_OPT_ANIM_SPEED, EB_OPT_ANIM_DIR, EB_OPT_BIN_ON, EB_OPT_BIN_PRESET, EB_OPT_CUE_SOUND, EB_OPT_SW_ON,
        EB_OPT_RH_ON, EB_OPT_RH_PAT, EB_OPT_THEME, EB_OPT_AUTOSTART, EB_OPT_TRAY, EB_OPT_TOPMOST, EB_OPT_FADE, EB_OPT_MEDIA,
        EB_OPT_DUCK, EB_OPT_AWAKE, EB_OPT_WIND, EB_OPT_HOTKEY, EB_OPT_EXPORT_MIN, EB_OPT_EXPORT_GO, EB_OPT_DEBUG, EB_OPT_PAUSE_DEV,
-       EB_OPT_POMO_FEATURE,     /* Settings: the whole Pomodoro timer on/off (the button disappears) */
        EB_OPT_POMO_ON,          /* the tick box at the top of the timer panel; b = the value to set */
        EB_OPT_POMO_AUTO, EB_OPT_POMO_NUMBERS, EB_OPT_POMO_SOUND, EB_OPT_POMO_REPEAT,
        EB_OPT_POMO_ACT,         /* buttons, b: 0 start/pause, 1 skip, 2 reset, 3 durations back to default */
@@ -58,7 +57,6 @@ typedef struct {
     const eb_theme *th;
     int kind;                           /* EB_PANEL_* */
     eb_timer_view tm;                   /* the timer panel */
-    int pomo_feature;                   /* Settings: timer feature on */
     unsigned open;                      /* bit per EB_SEC_* */
     int advx;                           /* the Advanced options bar is open */
     int main_h;                         /* height of the player: the panel is at least this tall */

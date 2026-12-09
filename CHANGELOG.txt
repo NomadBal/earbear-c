@@ -3,6 +3,14 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b2
+----------
+- Fix: closing the timer panel made the window bigger (the window scale ignored the panel width).
+- Toolbar mirrored around Play: timer, reset, down | up, compact view, extended options. "Slowly move the bands" left the toolbar; it is
+  the "state" switch of the Animation section in the extended panel.
+- The bands now move less: Light 4 dB (was 8), Deep 12 dB (was 24).
+- The settings switch for the timer is gone (the timer button is always there; the tick box in the panel still turns the functions off).
+
 0.2.0.0-b1
 ----------
 - New: the Pomodoro timer (from TimerBear) inside EarBear. A new button at the left of the toolbar opens a panel on the left, the mirror

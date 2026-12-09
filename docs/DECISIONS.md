@@ -145,3 +145,6 @@ Taken by Andrea on 2026-12-04, except where marked open.
     left, the window grows to the left (and goes back to where it was; the screen edge can stop it). The panel is drawn on its own and joined to the canvas, so the right-hand code
     is untouched. The timer state lives in the settings struct and is saved with it, but a running timer does not survive a restart (it starts stopped on the saved durations).
     Choices made without asking: overwriting a timer preset asks inside the window; Shift on a stepper moves by 5; the compact view shows the timer only once it has been started.
+45. b2: the toolbar is mirrored around Play (timer, reset, down | up, compact, extended options). The "slowly move the bands" button is removed; the Animation section of the extended panel
+    already had its switch. Animation depth halved (Light 4, Deep 12). The Settings switch for the timer is removed (decision 44 had it): the tick box in the panel is the only off switch.
+    The window scale is width/(canvas + left panel); before, it ignored the left panel, so closing the panel grew the window.

@@ -302,7 +302,6 @@ static void build_state(eb_view_state *st)
     }
     {   /* the Pomodoro timer: the button, and the references in the compact view (only once it has been started) */
         const eb_pomo *pm = &G.prefs.pomo;
-        st->pomo_feature = pm->feature;
         st->timer_open = G.left;
         st->pomo_refs = eb_pomo_active(pm) && (pm->cy.running || pm->cy.index > 0 || eb_cycle_progress_permille(&pm->cy) > 0);
         st->pomo_numbers = pm->show_numbers;
@@ -367,7 +366,6 @@ static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
     ps->th = theme();
     ps->kind = kind;
     eb_panel_timer_view(&p->pomo, &ps->tm);
-    ps->pomo_feature = p->pomo.feature;
     ps->open = G.open;
     ps->advx = G.advx;
     ps->main_h = main_h;
@@ -935,7 +933,7 @@ static void start_edit(const eb_hit *hh)
 /* The timer panel opens on the left: the window grows to the left by 440 px, so the player stays where it is. */
 static void set_left(int on)
 {
-    if (on && (G.mini || !G.prefs.pomo.feature))
+    if (on && G.mini)
         on = 0;
     if (on == G.left)
         return;
@@ -1150,10 +1148,6 @@ static void panel_opt(int opt, int idx)
     case EB_OPT_EXPORT_MIN: G.prefs.export_min = (int)v; break;
     case EB_OPT_EXPORT_GO: do_export(); break;
     case EB_OPT_DEBUG: G.prefs.debug = (int)v; break;
-    case EB_OPT_POMO_FEATURE:
-        eb_pomo_set_feature(&G.prefs.pomo, (int)v);
-        if (!v) { eb_pomo_sound_stop(); set_left(0); }
-        break;
     case EB_OPT_POMO_ON: eb_pomo_set_on(&G.prefs.pomo, idx); break;
     case EB_OPT_POMO_AUTO: eb_pomo_set_auto(&G.prefs.pomo, (int)v); break;
     case EB_OPT_POMO_NUMBERS: G.prefs.pomo.show_numbers = (int)v; break;
@@ -1266,7 +1260,6 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         case EB_BTN_DOWN: eb_app_level(&G.app, -1, 5.0, now); break;
         case EB_BTN_UP: eb_app_level(&G.app, 1, 5.0, now); break;
         case EB_BTN_PLAY: eb_app_set_play(&G.app, !G.app.playing); break;
-        case EB_BTN_WAVE: eb_app_toggle_anim(&G.app); break;
         case EB_BTN_TUNE: toggle_panel(EB_PANEL_EXT); return;
         case EB_BTN_TIMER: set_left(!G.left); return;
         case EB_BTN_TIMER_GO: pomo_act(0); return;
@@ -1391,8 +1384,8 @@ static void on_sizing(HWND h, WPARAM w, RECT *r)
     ncw = fr.right - fr.left;
     nch = fr.bottom - fr.top;
     cw = (r->right - r->left) - ncw;
-    if (cw < G.cw / 2) cw = G.cw / 2;
-    chh = (int)((double)cw * G.ch / G.cw + 0.5);
+    if (cw < tw() / 2) cw = tw() / 2;
+    chh = (int)((double)cw * G.ch / tw() + 0.5);
     if (w == WMSZ_LEFT || w == WMSZ_TOPLEFT || w == WMSZ_BOTTOMLEFT) r->left = r->right - (cw + ncw);
     else r->right = r->left + cw + ncw;
     if (w == WMSZ_TOP || w == WMSZ_TOPLEFT || w == WMSZ_TOPRIGHT) r->top = r->bottom - (chh + nch);
@@ -1401,7 +1394,7 @@ static void on_sizing(HWND h, WPARAM w, RECT *r)
 
 static void on_getminmax(HWND h, MINMAXINFO *mm)
 {
-    RECT fr = {0, 0, G.cw / 2, G.ch / 2};
+    RECT fr = {0, 0, tw() / 2, G.ch / 2};
     AdjustWindowRectEx(&fr, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE));
     mm->ptMinTrackSize.x = fr.right - fr.left;
     mm->ptMinTrackSize.y = fr.bottom - fr.top;
@@ -1710,8 +1703,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (w != SIZE_MINIMIZED) {
             RECT rc;
             GetClientRect(h, &rc);
-            if (rc.right > 0 && G.cw > 0)
-                G.scale = (double)rc.right / G.cw;
+            if (rc.right > 0 && tw() > 0)
+                G.scale = (double)rc.right / tw();
             if (G.edit)
                 end_edit(0);
             InvalidateRect(h, NULL, FALSE);

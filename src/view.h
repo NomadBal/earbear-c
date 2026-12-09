@@ -18,7 +18,7 @@
 
 enum { EB_HIT_BAND, EB_HIT_VOL, EB_HIT_BTN, EB_HIT_PRESET, EB_HIT_TRASH, EB_HIT_PLUS, EB_HIT_SLEEP_PLAY, EB_HIT_SLEEP_ADD,
        EB_HIT_SLEEP_RESET, EB_HIT_CLOCK, EB_HIT_DLG_YES, EB_HIT_DLG_NO };
-enum { EB_BTN_GEAR, EB_BTN_HELP, EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_WAVE, EB_BTN_TUNE, EB_BTN_TIMER, EB_BTN_TIMER_GO };
+enum { EB_BTN_GEAR, EB_BTN_HELP, EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_TUNE, EB_BTN_TIMER, EB_BTN_TIMER_GO };
 /* preset chip kinds in EB_HIT_PRESET: b = 0 built-in (a = index in EB_PRESET_NAMES), 1 Random, 2 user (a = index) */
 
 typedef struct {
@@ -38,7 +38,7 @@ typedef struct {
     double vol;                         /* 0..1 */
     int playing;
     int mini;                           /* the compact view: play, volume and the way back */
-    int pomo_feature, timer_open;       /* the timer button is shown; the timer panel is open (the button is lit) */
+    int timer_open;                     /* the timer panel is open (its button is lit) */
     int pomo_refs;                      /* compact view: the timer shows above the volume (only while it has been started) */
     int pomo_numbers, pomo_running, pomo_permille;
     char pomo_clock[16]; const char *pomo_phase;
@@ -46,7 +46,7 @@ typedef struct {
     char user[EB_MAX_USER_PRESETS][EB_NAME_MAX + 1];
     int n_user;
     const char *cur_preset;             /* name of the highlighted preset or NULL */
-    int anim_on, ext, sett, about;      /* state of the toolbar buttons */
+    int ext, sett, about;               /* state of the toolbar buttons */
     int naming;                         /* the "+" chip is highlighted and the name box is shown */
     const char *name_text;              /* text typed in the name box (NULL = empty) */
     int timer_secs;                     /* running sleep timer, seconds left; -1 = not running */

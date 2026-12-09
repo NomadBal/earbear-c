@@ -74,7 +74,7 @@ void eb_app_init(eb_app *a, double now, uint64_t seed)
     a->glide_on = 1;
     a->loud_on = 1;
     a->duck = 1;
-    a->anim.depth = 8; a->anim.count = 2; a->anim.speed = 1.0; a->anim.down = 1;
+    a->anim.depth = 4; a->anim.count = 2; a->anim.speed = 1.0; a->anim.down = 1;
     def_layers(a);
     a->sleep_minutes = 60;
     a->timer_end = -1.0;
@@ -175,7 +175,7 @@ void eb_app_sweep(eb_app *a, double now)
 {
     eb_app_use_preset(a, "Pink", now);
     snprintf(a->cur, sizeof a->cur, "Sweep");
-    a->anim.on = 1; a->anim.wave = 1; a->anim.depth = 8; a->anim.speed = 1.0;
+    a->anim.on = 1; a->anim.wave = 1; a->anim.depth = 4; a->anim.speed = 1.0;
     a->t_start = now;
 }
 
@@ -655,7 +655,6 @@ void eb_app_view_state(const eb_app *a, double now, const eb_theme *th, eb_view_
     for (i = 0; i < a->n_user; i++)
         snprintf(st->user[i], sizeof st->user[i], "%s", a->user[i].name);
     st->cur_preset = a->cur[0] ? a->cur : NULL;
-    st->anim_on = a->anim.on;
     st->timer_secs = a->timer_end >= 0 ? eb_secs(fmax(0.0, a->timer_end - now)) : -1;
     st->sleep_minutes = a->sleep_minutes;
     st->toast = a->toast[0] ? a->toast : NULL;

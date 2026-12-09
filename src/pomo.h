@@ -11,7 +11,6 @@
 enum { EB_POMO_FOCUS, EB_POMO_SHORT, EB_POMO_LONG, EB_POMO_SESSIONS, EB_POMO_FIELDS };     /* the four numbers of the cycle */
 
 typedef struct {
-    int feature;                    /* Settings option: off removes the button and the panel and stops the timer */
     int on;                         /* the tick box at the top of the panel: off stops the timer and hides it from the compact view */
     eb_cycle cy;
     int show_numbers;               /* off: no digits in the panel and the compact view, a bar or a pie instead */
@@ -22,7 +21,7 @@ typedef struct {
 } eb_pomo;
 
 void eb_pomo_init(eb_pomo *p);
-int eb_pomo_active(const eb_pomo *p);                          /* feature and tick box both on */
+int eb_pomo_active(const eb_pomo *p);                          /* the tick box is on */
 
 /* Seconds that went by since the last call. Returns how many phases ended, the kind of the last one in *done (may be NULL).
  * A step over 2 s (sleep, a stalled program) is not counted; nothing counts while stopped or inactive. */
@@ -31,7 +30,6 @@ int eb_pomo_tick(eb_pomo *p, double dt_s, eb_phase *done);
 void eb_pomo_toggle(eb_pomo *p);                               /* start / pause */
 void eb_pomo_skip(eb_pomo *p);
 void eb_pomo_reset(eb_pomo *p);                                /* back to focus 1, stopped */
-void eb_pomo_set_feature(eb_pomo *p, int on);
 void eb_pomo_set_on(eb_pomo *p, int on);
 
 int eb_pomo_field(const eb_pomo *p, int field);                /* minutes (or sessions) */

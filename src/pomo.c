@@ -17,7 +17,6 @@ void eb_pomo_init(eb_pomo *p)
 {
     eb_cycle_cfg c;
     memset(p, 0, sizeof *p);
-    p->feature = 1;
     p->on = 1;
     p->show_numbers = 1;
     p->sound = EB_SND_DING;
@@ -27,7 +26,7 @@ void eb_pomo_init(eb_pomo *p)
     p->presets[1].focus_min = 50; p->presets[1].short_min = 10; p->presets[1].long_min = 30; p->presets[1].sessions = 3; p->presets[1].auto_next = 1;
 }
 
-int eb_pomo_active(const eb_pomo *p) { return p->feature && p->on; }
+int eb_pomo_active(const eb_pomo *p) { return p->on; }
 
 int eb_pomo_tick(eb_pomo *p, double dt_s, eb_phase *done)
 {
@@ -44,13 +43,6 @@ int eb_pomo_tick(eb_pomo *p, double dt_s, eb_phase *done)
 void eb_pomo_toggle(eb_pomo *p) { if (eb_pomo_active(p)) eb_cycle_toggle(&p->cy); }
 void eb_pomo_skip(eb_pomo *p) { if (eb_pomo_active(p)) eb_cycle_skip(&p->cy); }
 void eb_pomo_reset(eb_pomo *p) { eb_cycle_reset(&p->cy); p->carry_ms = 0; }
-
-void eb_pomo_set_feature(eb_pomo *p, int on)
-{
-    p->feature = on != 0;
-    if (!p->feature)
-        eb_pomo_reset(p);
-}
 
 void eb_pomo_set_on(eb_pomo *p, int on)
 {
@@ -137,8 +129,7 @@ static int cfg_key(eb_cycle_cfg *c, const char *k, double v)
 
 int eb_pomo_set_key(eb_pomo *p, const char *k, double v)
 {
-    if (!strcmp(k, "feature")) p->feature = v != 0;
-    else if (!strcmp(k, "on")) p->on = v != 0;
+    if (!strcmp(k, "on")) p->on = v != 0;
     else if (!strcmp(k, "numbers")) p->show_numbers = v != 0;
     else if (!strcmp(k, "sound")) eb_pomo_set_sound(p, (int)eb_clamp(v, 0, 2));
     else if (!strcmp(k, "repeat")) p->sound_repeat = v != 0;
@@ -157,11 +148,11 @@ size_t eb_pomo_format(const eb_pomo *p, char *buf, size_t cap)
 {
     const eb_cycle_cfg *c = &p->cy.cfg, *a = &p->presets[0], *b = &p->presets[1];
     int n = snprintf(buf, cap,
-                     "pomo_feature=%d\npomo_on=%d\npomo_focus=%d\npomo_short=%d\npomo_long=%d\npomo_sessions=%d\npomo_auto=%d\npomo_numbers=%d\n"
+                     "pomo_on=%d\npomo_focus=%d\npomo_short=%d\npomo_long=%d\npomo_sessions=%d\npomo_auto=%d\npomo_numbers=%d\n"
                      "pomo_sound=%d\npomo_repeat=%d\n"
                      "pomo_p1_focus=%d\npomo_p1_short=%d\npomo_p1_long=%d\npomo_p1_sessions=%d\npomo_p1_auto=%d\n"
                      "pomo_p2_focus=%d\npomo_p2_short=%d\npomo_p2_long=%d\npomo_p2_sessions=%d\npomo_p2_auto=%d\n",
-                     p->feature, p->on, c->focus_min, c->short_min, c->long_min, c->sessions, c->auto_next, p->show_numbers, p->sound, p->sound_repeat,
+                     p->on, c->focus_min, c->short_min, c->long_min, c->sessions, c->auto_next, p->show_numbers, p->sound, p->sound_repeat,
                      a->focus_min, a->short_min, a->long_min, a->sessions, a->auto_next, b->focus_min, b->short_min, b->long_min, b->sessions, b->auto_next);
     return n < 0 || (size_t)n >= cap ? 0 : (size_t)n;
 }

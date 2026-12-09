@@ -19,7 +19,7 @@ static const optdef PITCH[] = {{"Lower", 1}, {"Higher", 2}, {"Drift", 3}, {"Rese
 static const optdef ONOFF[] = {{"Off", 0}, {"On", 1}};
 static const optdef CYCLE_EVERY[] = {{"1 min", 60}, {"2 min", 120}, {"5 min", 300}, {"10 min", 600}};
 static const optdef ANIM_PAT[] = {{"Random", 0}, {"Wave", 1}};
-static const optdef ANIM_DEPTH[] = {{"Light", 8}, {"Deep", 24}};
+static const optdef ANIM_DEPTH[] = {{"Light", 4}, {"Deep", 12}};
 static const optdef ANIM_COUNT[] = {{"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}};
 static const optdef ANIM_SPEED[] = {{"\xC3\xB7" "8", 0.125}, {"\xC3\xB7" "4", 0.25}, {"\xC3\xB7" "2", 0.5}, {"1\xC3\x97", 1}, {"2\xC3\x97", 2}, {"4\xC3\x97", 4}, {"8\xC3\x97", 8}};
 static const optdef ANIM_DIR[] = {{"Dips", 0}, {"Peaks", 1}};
@@ -44,7 +44,7 @@ static const struct { const optdef *d; int n; } OPTS[EB_OPT_ABOUT_TOOL + 1] = {
     [EB_OPT_TRAY] = {ONOFF, 2}, [EB_OPT_TOPMOST] = {TOPMOST, 3}, [EB_OPT_FADE] = {ONOFF, 2}, [EB_OPT_MEDIA] = {ONOFF, 2},
     [EB_OPT_DUCK] = {ONOFF, 2}, [EB_OPT_AWAKE] = {AWAKE, 3}, [EB_OPT_WIND] = {ONOFF, 2}, [EB_OPT_HOTKEY] = {HOTKEY, 4},
     [EB_OPT_EXPORT_MIN] = {EXPORT_MIN, 3}, [EB_OPT_DEBUG] = {ONOFF, 2}, [EB_OPT_PAUSE_DEV] = {ONOFF, 2},
-    [EB_OPT_POMO_FEATURE] = {ONOFF, 2}, [EB_OPT_POMO_ON] = {ONOFF, 2}, [EB_OPT_POMO_AUTO] = {ONOFF, 2}, [EB_OPT_POMO_NUMBERS] = {ONOFF, 2},
+    [EB_OPT_POMO_ON] = {ONOFF, 2}, [EB_OPT_POMO_AUTO] = {ONOFF, 2}, [EB_OPT_POMO_NUMBERS] = {ONOFF, 2},
     [EB_OPT_POMO_SOUND] = {POMO_SOUND, 3}, [EB_OPT_POMO_REPEAT] = {ONOFF, 2},
 };
 
@@ -309,7 +309,6 @@ static double s_appearance(const ctx *c, const eb_panel_state *st, double bx, do
 }
 static double s_window(const ctx *c, const eb_panel_state *st, double bx, double bw, double y)
 {
-    y = row(c, st, bx, bw, y, "pomodoro timer", EB_OPT_POMO_FEATURE, st->pomo_feature ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "start with Windows", EB_OPT_AUTOSTART, st->autostart ? 1 : 0, 0);
     y = row(c, st, bx, bw, y, "close to tray", EB_OPT_TRAY, st->tray ? 1 : 0, 0);
     return row(c, st, bx, bw, y, "always on top", EB_OPT_TOPMOST, st->topmost, 0);

@@ -217,7 +217,7 @@ static void test_pomo_state(void)
     eb_app app;
     int i, n;
     eb_pomo_init(&p);
-    CHECK(p.feature && p.on && p.show_numbers && p.sound == EB_SND_DING && !p.cy.running);
+    CHECK(p.on && p.show_numbers && p.sound == EB_SND_DING && !p.cy.running);
     eb_pomo_clock(&p, t, sizeof t);
     CHECK(!strcmp(t, "25:00"));
     CHECK(eb_pomo_tick(&p, 1.0, &done) == 0 && p.cy.remaining_ms == MIN(25));          /* stopped: nothing counts */
@@ -259,10 +259,7 @@ static void test_pomo_state(void)
     CHECK(!p.cy.running);                                                                  /* inactive: the buttons do nothing */
     eb_pomo_set_on(&p, 1);
     eb_pomo_toggle(&p);
-    eb_pomo_set_feature(&p, 0);
-    CHECK(!p.cy.running && !eb_pomo_active(&p) && p.on);
     /* clock text */
-    eb_pomo_set_feature(&p, 1);
     eb_pomo_set_field(&p, EB_POMO_FOCUS, 100);
     eb_pomo_reset(&p);
     eb_pomo_clock(&p, t, sizeof t);
@@ -275,7 +272,7 @@ static void test_pomo_state(void)
     eb_prefs_default(&a);
     eb_pomo_set_field(&a.pomo, EB_POMO_FOCUS, 33);
     eb_pomo_set_sound(&a.pomo, EB_SND_PLIP);
-    a.pomo.sound_repeat = 1; a.pomo.show_numbers = 0; a.pomo.feature = 0; a.pomo.on = 0;
+    a.pomo.sound_repeat = 1; a.pomo.show_numbers = 0; a.pomo.on = 0;
     a.pomo.presets[1].focus_min = 77;
     eb_app_init(&app, 0, 1);
     n = (int)eb_settings_format(&app, &a, buf, sizeof buf);
@@ -283,7 +280,7 @@ static void test_pomo_state(void)
     eb_prefs_default(&b);
     eb_settings_parse(buf, (size_t)n, &app, &b);
     CHECK(eb_pomo_field(&b.pomo, EB_POMO_FOCUS) == 33 && b.pomo.sound == EB_SND_PLIP && b.pomo.sound_repeat && !b.pomo.show_numbers &&
-          !b.pomo.feature && !b.pomo.on && b.pomo.presets[1].focus_min == 77 && !b.pomo.cy.running);
+          !b.pomo.on && b.pomo.presets[1].focus_min == 77 && !b.pomo.cy.running);
     {
         static const char bad[] = "pomo_focus=nan\npomo_sessions=99999999999\npomo_sound=-5\npomo_p1_short=1e300\npomo_unknown=3\npomo_=1\n";
         eb_prefs_default(&b);

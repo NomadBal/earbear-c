@@ -42,7 +42,6 @@ int main(void)
             st.bin.carrier = 220; st.bin.beat = 10; st.bin.level = -22; st.sw.depth = 0.2; st.sw.period = 8;
             st.rh.pattern = EB_RH_DROPS; st.rh.drops = 40; st.rh.tone = 2400; st.rh.decay = 16; st.rh.level = -25; st.rh.bpm = 54;
             st.cue_secs = 1800; st.version = "x"; st.log_text = "a\nb\n";
-            st.pomo_feature = 1;
             st.tm.on = 1; st.tm.show_numbers = !mode; st.tm.running = mode; st.tm.sound = 2; st.tm.nphases = 8; st.tm.index = 2 + mode * 3; st.tm.permille = 400;
             st.tm.vals[0] = 25; st.tm.vals[1] = 5; st.tm.vals[2] = 15; st.tm.vals[3] = 4; st.tm.session = 2; st.tm.phase = 1;
             strcpy(st.tm.clock, "24:59"); strcpy(st.tm.preset_text[0], "25 / 5 / 15 x 4"); strcpy(st.tm.preset_text[1], "50 / 10 / 30 x 3");
