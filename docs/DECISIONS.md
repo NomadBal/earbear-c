@@ -152,3 +152,4 @@ Taken by Andrea on 2026-12-04, except where marked open.
     (eb_panel_grow_mask), not part of the panel draw; eb_gfx_frame and eb_gfx_lcd keep the last 24 pictures; mouse moves redraw only on a change of hovered control. Consequence:
     the tooltip appears where the pointer entered the control and no longer follows it. Timer sounds go through the audio stream (eb_audio_play_shot): they need the stream open,
     so with no output device there is no sound (the bubble still shows).
+47. b4: the exe embeds assets/earbear.ico (official, 7 sizes up to 256) again: Andrea does not like the reduced icon; res/earbear-small.ico is kept in the repo, unused.

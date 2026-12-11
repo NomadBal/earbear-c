@@ -5,7 +5,7 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.2.0.0-b3
+VERSION  := 0.2.0.0-b4
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build
@@ -41,7 +41,7 @@ exe: $(WINOBJ) $(OUT)/earbear.res.o
 	$(CC_WIN) -s -municode -mwindows -static -o $(OUT)/earbearc-$(VERSION).exe $(WINOBJ) $(OUT)/earbear.res.o \
 		-lole32 -loleaut32 -luuid -lwinmm -lgdi32 -luser32 -lshell32 -ladvapi32 -ldwmapi -lcomdlg32 -lm
 
-$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest res/earbear-small.ico CHANGELOG.txt
+$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico CHANGELOG.txt
 	@mkdir -p $(OUT)
 	printf '#define EB_VERSION_STR "%s"\n#define EB_ORIG_NAME "earbearc-%s.exe"\n' '$(VERSION)' '$(VERSION)' > $(OUT)/version.inc
 	$(WINDRES) -I $(OUT) -I res -O coff -o $@ res/earbear.rc

@@ -3,6 +3,10 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b4
+----------
+- The program icon is the full one again (all sizes up to 256 px, the official earbear.ico), not the reduced one.
+
 0.2.0.0-b3
 ----------
 - Much less lag: a panel is drawn again only when what it shows changes (one draw took 30 to 130 ms and happened on every mouse move);
