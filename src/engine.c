@@ -17,7 +17,7 @@
 #define SAFE_RMS 2.5
 #define WARN 0.75
 #define MAX_EVENTS 512
-#define BIN_GAIN 4.0                /* binaural level: the Python engine uses 2.0; Andrea found it too low twice (b6, b7): +6 dB in all */
+#define BIN_GAIN 4.0                /* binaural level: the Python engine uses 2.0; NomadBal found it too low twice (b6, b7): +6 dB in all */
 
 static const double BAND_HZ[EB_BANDS] = {32, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 static double LF[EB_BANDS];

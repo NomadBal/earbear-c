@@ -103,7 +103,7 @@ void vk_ripples(const ctx *c, const eb_fx *fx, int n, int dx, int dy)
     }
 }
 
-/* size: 0 normal (28 px), 1 compact, 2 large (the preset chips: a little bigger than Python's, Andrea 2026-12-04) */
+/* size: 0 normal (28 px), 1 compact, 2 large (the preset chips: a little bigger than Python's, NomadBal 2026-12-04) */
 int vk_chips(const ctx *c, double x, double y, double w, const chip *items, int n, int size)
 {
     const int compact = size == 1, h = size == 2 ? 32 : 28, gap = compact ? 4 : 8, pad = compact ? 14 : (size == 2 ? 32 : 26);

@@ -8,9 +8,9 @@ Order: pure code first, each piece tested on Linux, then the Win32 shell. Nothin
 3. Win32 window: static 862x799 / 1302x799 window, drawing, hit testing, tooltips, toasts, tray, hotkeys.
 4. engine: FFT and ten-band synthesis, layers, limiter, presets; WASAPI output; sleep timer, chimes, WAV export.
 5. settings file, single instance, log.
-6. Render the C window under Wine here and compare it with the mockups; then Andrea tests on Windows (pre-release suffix).
+6. Render the C window under Wine here and compare it with the mockups; then NomadBal tests on Windows (pre-release suffix).
 
-## Feedback queue after b6 (Andrea, 2026-12-04; not started, waiting for his go)
+## Feedback queue after b6 (NomadBal, 2026-12-04; not started, waiting for his go)
 1. Panel growing animation: 0.4 s instead of 0.6 s.
 2. Easter egg: much smoother (more frames, a few more frames for the wink); bear icon 20% bigger (64 -> 77 px); the hand cursor must not
    appear over the bear (it gives the egg away): keep the normal arrow there.
