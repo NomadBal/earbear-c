@@ -1055,10 +1055,6 @@ static void set_mini(int on)
         set_left(0);
     G.mini = on;
     G.view_switch = 1;
-    if (!on && G.prefs.topmost == 2) {                   /* leaving the compact view with "Compact" selected: the full window takes over as plain "On" */
-        G.prefs.topmost = 1;
-        save_settings();
-    }
     if (on) {
         G.panel = EB_PANEL_NONE;
         G.egg_t0 = 0;
@@ -1751,6 +1747,11 @@ static void on_tray(HWND h, LPARAM l)
 
 static void on_close(HWND h)
 {
+    if (eb_tray_present() && G.prefs.topmost == 2 && !G.mini) {   /* "always on top: Compact": closing the full window goes back to the compact view */
+        set_mini(1);
+        save_settings();
+        return;
+    }
     if (eb_tray_present()) {
         ShowWindow(h, SW_HIDE);                      /* keeps playing in the tray; Quit is in the tray menu */
         save_settings();
@@ -1849,6 +1850,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
         }
         return 0;
+    case WM_SYSCOMMAND:                                  /* minimizing the full window with "Compact" selected goes to the compact view instead */
+        if ((w & 0xFFF0) == SC_MINIMIZE && G.prefs.topmost == 2 && !G.mini) { set_mini(1); return 0; }
+        break;
     case WM_CLOSE: on_close(h); return 0;
     case WM_QUERYENDSESSION: return TRUE;
     case WM_ENDSESSION: if (w) { save_settings(); write_now(); } return 0;

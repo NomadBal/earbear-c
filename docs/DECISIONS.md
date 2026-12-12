@@ -154,4 +154,4 @@ Taken by NomadBal on 2026-12-04, except where marked open.
     so with no output device there is no sound (the bubble still shows).
 47. b4: the exe embeds assets/earbear.ico (official, 7 sizes up to 256) again: NomadBal does not like the reduced icon; res/earbear-small.ico is kept in the repo, unused.
 48. b6: compact and full window keep separate positions (mini_window= in settings.ini); every resize keeps the window inside the work area of its monitor. Two real windows: ROADMAP 0.3.
-49. b7: expanding the compact view with always-on-top = Compact sets the option to On (the full window stays on top). Alternative not done: with Compact active, close or minimize returns to the compact view.
+49. b8: with always-on-top = Compact, closing the full window (tray icon on) or minimizing it returns to the compact view; from the compact view close/minimize behave as before. (A first b7 turned Compact into On when expanding; NomadBal chose this instead.)
