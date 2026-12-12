@@ -1055,6 +1055,10 @@ static void set_mini(int on)
         set_left(0);
     G.mini = on;
     G.view_switch = 1;
+    if (!on && G.prefs.topmost == 2) {                   /* leaving the compact view with "Compact" selected: the full window takes over as plain "On" */
+        G.prefs.topmost = 1;
+        save_settings();
+    }
     if (on) {
         G.panel = EB_PANEL_NONE;
         G.egg_t0 = 0;

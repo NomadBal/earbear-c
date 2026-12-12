@@ -3,6 +3,10 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b7
+----------
+- Leaving the compact view while "always on top" is on Compact now switches the option to On: the full window stays on top.
+
 0.2.0.0-b6
 ----------
 - Fix: expanding the compact view from a screen corner pushed the window off the screen. The window is now always kept inside the work area.
