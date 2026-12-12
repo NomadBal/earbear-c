@@ -22,7 +22,8 @@ typedef struct {
     int awake;                      /* while playing: 0 allow sleep, 1 keep the system awake, 2 keep the screen on too */
     int hotkey;                     /* 0 none, 1 N, 2 P, 3 Space: Ctrl+Alt+<key> */
     int export_min;                 /* 5, 10 or 30 */
-    int win_x, win_y, has_pos;      /* last window position */
+    int win_x, win_y, has_pos;      /* last position of the full window */
+    int mini_x, mini_y, has_mini;   /* last position of the compact view: each view keeps its own place */
     eb_pomo pomo;                   /* the Pomodoro timer: its settings and its running state */
 } eb_prefs;
 

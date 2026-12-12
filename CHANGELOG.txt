@@ -3,6 +3,19 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b8
+----------
+- With "always on top" on Compact, closing the full window (when the tray icon is on) or minimizing it goes back to the compact view instead of hiding or minimizing.
+
+0.2.0.0-b6
+----------
+- Fix: expanding the compact view from a screen corner pushed the window off the screen. The window is now always kept inside the work area.
+- The compact view and the full window each remember their own position (settings.ini: mini_window), and switching goes back to the place each was left.
+
+0.2.0.0-b5
+----------
+- Debug option: every change of the always-on-top state is written to the log (wanted and real state), to find why Compact stays on top when expanded.
+
 0.2.0.0-b4
 ----------
 - The program icon is the full one again (all sizes up to 256 px, the official earbear.ico), not the reduced one.
