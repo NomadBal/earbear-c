@@ -18,3 +18,6 @@ Order: pure code first, each piece tested on Linux, then the Win32 shell. Nothin
 4. Headphones removed: playback does not pause (pause on headset removal / device change to speakers is not built). Hotkeys work.
 5. Confirmed working: export, hotkeys.
 6. Still open from before: compact view (362x119), section open/close animation, spring scroll.
+
+## 0.3 idea (NomadBal, 2026-12-12): compact player as a second, independent window
+Detachable and movable on its own, alive while the full window opens and closes. Needs one shared state and two windows (hotkeys, tray and media session talk to the app, not to a window). b6 covers the daily need with two remembered positions.

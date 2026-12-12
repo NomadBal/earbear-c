@@ -91,6 +91,7 @@ typedef struct {
     int edit_field;                         /* edit_kind 2: which timer number the box types */
     int dlg_kind;                           /* the question inside the window: 0 delete a user preset, 1 overwrite a timer preset */
     int pomo_sec;                           /* the second the timer showed last, to redraw once a second */
+    int view_switch;                        /* the next fit_window moves the window to the place of the view just entered */
     int hover_key;                          /* what the pointer was over at the last redraw (see on_mousemove) */
     uint64_t pkey, lkey;                    /* what each panel picture was drawn from (see panel_key) */
     char pomo_clock[16];
@@ -334,7 +335,7 @@ static void build_state(eb_view_state *st)
 static int fit_window(int dx)
 {
     RECT r, wr;
-    int w, h, x;
+    int w, h, x, y;
     DWORD style = (DWORD)GetWindowLongPtrW(G.hwnd, GWL_STYLE), ex = (DWORD)GetWindowLongPtrW(G.hwnd, GWL_EXSTYLE);
     if (IsIconic(G.hwnd) || IsZoomed(G.hwnd))
         return 0;
@@ -346,16 +347,27 @@ static int fit_window(int dx)
     h = r.bottom - r.top;
     GetWindowRect(G.hwnd, &wr);
     x = wr.left + dx;
-    if (dx) {                                                   /* keep the window on the screen */
+    y = wr.top;
+    if (G.view_switch) {                                        /* compact <-> full: the view goes where it was last left */
+        G.view_switch = 0;
+        if (G.mini ? G.prefs.has_mini : G.prefs.has_pos) {
+            x = G.mini ? G.prefs.mini_x : G.prefs.win_x;
+            y = G.mini ? G.prefs.mini_y : G.prefs.win_y;
+        }
+    }
+    {                                                           /* the whole window stays on the screen */
         MONITORINFO mi;
+        POINT pt = {x + w / 2, y + 20};
         mi.cbSize = sizeof mi;
-        if (GetMonitorInfoW(MonitorFromWindow(G.hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+        if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) {
             if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+            if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
             if (x < mi.rcWork.left) x = mi.rcWork.left;
+            if (y < mi.rcWork.top) y = mi.rcWork.top;
         }
     }
     G.resizing_self = 1;
-    SetWindowPos(G.hwnd, NULL, x, wr.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(G.hwnd, NULL, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     G.resizing_self = 0;
     return x - wr.left;                                         /* how far the left edge really moved */
 }
@@ -1042,6 +1054,7 @@ static void set_mini(int on)
     if (on && G.left)
         set_left(0);
     G.mini = on;
+    G.view_switch = 1;
     if (on) {
         G.panel = EB_PANEL_NONE;
         G.egg_t0 = 0;
@@ -1826,7 +1839,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_MOVE:
         if (!IsIconic(h) && !IsZoomed(h)) {
             RECT r;
-            if (GetWindowRect(h, &r)) { G.prefs.win_x = r.left; G.prefs.win_y = r.top; G.prefs.has_pos = 1; }
+            if (GetWindowRect(h, &r)) {
+                if (G.mini) { G.prefs.mini_x = r.left; G.prefs.mini_y = r.top; G.prefs.has_mini = 1; }
+                else { G.prefs.win_x = r.left; G.prefs.win_y = r.top; G.prefs.has_pos = 1; }
+            }
         }
         return 0;
     case WM_CLOSE: on_close(h); return 0;
@@ -1934,9 +1950,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
     AdjustWindowRectEx(&r, style, FALSE, 0);
     w = r.right - r.left;
     hgt = r.bottom - r.top;
-    if (G.prefs.has_pos && on_screen(G.prefs.win_x, G.prefs.win_y)) {
-        x = G.prefs.win_x;
-        y = G.prefs.win_y;
+    if (G.mini ? G.prefs.has_mini && on_screen(G.prefs.mini_x, G.prefs.mini_y) : G.prefs.has_pos && on_screen(G.prefs.win_x, G.prefs.win_y)) {
+        x = G.mini ? G.prefs.mini_x : G.prefs.win_x;
+        y = G.mini ? G.prefs.mini_y : G.prefs.win_y;
     }
     G.hwnd = CreateWindowExW(G.prefs.topmost ? WS_EX_TOPMOST : 0, CLASS_NAME, L"EarBear", style, x, y, w, hgt, NULL, NULL, inst, NULL);
     if (!G.hwnd)

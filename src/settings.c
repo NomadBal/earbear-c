@@ -119,6 +119,7 @@ void eb_settings_parse(const char *text, size_t len, eb_app *a, eb_prefs *p)
         else if (!strcmp(key, "awake")) p->awake = (int)eb_clamp(atof(val), 0, 2);
         else if (!strcmp(key, "hotkey")) p->hotkey = (int)eb_clamp(atof(val), 0, 3);
         else if (!strcmp(key, "export_min")) { int m = atoi(val); p->export_min = m == 5 || m == 30 ? m : 10; }
+        else if (!strcmp(key, "mini_window") && read_list(val, v, 2) == 2) { p->mini_x = (int)eb_clamp(v[0], -32000, 32000); p->mini_y = (int)eb_clamp(v[1], -32000, 32000); p->has_mini = 1; }
         else if (!strcmp(key, "window") && read_list(val, v, 2) == 2) { p->win_x = (int)eb_clamp(v[0], -32000, 32000); p->win_y = (int)eb_clamp(v[1], -32000, 32000); p->has_pos = 1; }
         else if (!strncmp(key, "user.", 5)) {
             int idx = atoi(key + 5);
@@ -222,6 +223,8 @@ size_t eb_settings_format(const eb_app *a, const eb_prefs *p, char *buf, size_t 
     }
     if (p->has_pos)
         pos = put(buf, cap, pos, "window=%d,%d\n", p->win_x, p->win_y);
+    if (p->has_mini)
+        pos = put(buf, cap, pos, "mini_window=%d,%d\n", p->mini_x, p->mini_y);
     pos = put_layers(buf, cap, pos, "", &a->bin, &a->sw, &a->rh, &a->anim, a->width);
     for (i = 0; i < a->n_user; i++) {
         char pre[24];

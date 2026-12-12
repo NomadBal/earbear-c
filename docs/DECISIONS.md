@@ -153,3 +153,4 @@ Taken by NomadBal on 2026-12-04, except where marked open.
     the tooltip appears where the pointer entered the control and no longer follows it. Timer sounds go through the audio stream (eb_audio_play_shot): they need the stream open,
     so with no output device there is no sound (the bubble still shows).
 47. b4: the exe embeds assets/earbear.ico (official, 7 sizes up to 256) again: NomadBal does not like the reduced icon; res/earbear-small.ico is kept in the repo, unused.
+48. b6: compact and full window keep separate positions (mini_window= in settings.ini); every resize keeps the window inside the work area of its monitor. Two real windows: ROADMAP 0.3.
