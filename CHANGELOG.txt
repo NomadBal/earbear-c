@@ -3,6 +3,10 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.0.0-b5
+----------
+- Debug option: every change of the always-on-top state is written to the log (wanted and real state), to find why Compact stays on top when expanded.
+
 0.2.0.0-b4
 ----------
 - The program icon is the full one again (all sizes up to 256 px, the official earbear.ico), not the reduced one.

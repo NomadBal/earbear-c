@@ -1055,7 +1055,10 @@ static void set_mini(int on)
 
 static void apply_topmost(void)
 {
-    SetWindowPos(G.hwnd, G.prefs.topmost == 1 || (G.prefs.topmost == 2 && G.mini) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    int top = G.prefs.topmost == 1 || (G.prefs.topmost == 2 && G.mini);
+    SetWindowPos(G.hwnd, top ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (G.prefs.debug)
+        eb_log("always on top: wanted %d, window has %d (mode %d, compact %d)", top, (GetWindowLongW(G.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0, G.prefs.topmost, G.mini);
 }
 
 static void set_autostart(int on)
