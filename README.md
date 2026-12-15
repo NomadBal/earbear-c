@@ -4,8 +4,11 @@ A rewrite of [EarBear](https://github.com/NomadBal/earbear-noise) in plain C wit
 `earbearc.exe`, statically linked, no bundled runtime, no side folders. The only thing it writes to disk is its
 settings (and log) in `%LOCALAPPDATA%\earbearc`.
 
-Status: 0.1.0.0-b1, the player works (bands, presets, sleep timer, audio, WAV export, tray, hotkeys). The side panels and the
-compact view are not drawn yet. See `docs/FEATURE_PARITY.md` for what is built and what is only proven on Windows.
+Status: 0.2.0.0 beta. The player, the side panels (extended options, settings, about), the compact view and the Pomodoro timer
+(merged from TimerBear, panel on the left) are done. Windows is the only target; audio, tray and media keys have been tried by
+hand on Windows 11 only. See `docs/FEATURE_PARITY.md` for what is built and what is proven, and `CHANGELOG.txt` for the versions.
+
+Code written with the help of an AI assistant (Hermes Agent); every change is reviewed and tested by the maintainer.
 
 ## Rules carried over from EarBear
 - Never touch other processes (reading other apps' audio level for ducking is read-only).
