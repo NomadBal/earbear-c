@@ -77,6 +77,7 @@ typedef struct {
     unsigned open;
     int advx, panel_h, drag_slider, slider_x0;
     /* the timer panel (left): its own picture, hits and scroll; while it is open the window is 440 px wider on the left */
+    struct { double pos, vel; int target, moving; } sc[2];   /* smooth scroll of the right (0) and left (1) panel: spring towards the wheel's target */
     int left, lscroll, lpanel_h, left_shift;         /* left_shift: how far the window really moved when the panel opened (the screen edge can stop it) */
     eb_hit lhits[300];
     int n_lhits;
@@ -121,6 +122,47 @@ static int tw(void) { return G.cw + lw(); }                                   /*
 
 static double spring(double t);
 static void redraw(void);
+static void anim_kick(void);
+
+/* Smooth scroll: the wheel sets a target and the panel follows it like a spring with a little overshoot (damping 0.65: about 7%). */
+static void scroll_reset(int i) { G.sc[i].pos = G.sc[i].vel = 0.0; G.sc[i].target = 0; G.sc[i].moving = 0; }
+
+static void scroll_wheel(int i, int delta, int max)
+{
+    int t;
+    if (!G.sc[i].moving) {                                  /* start from what is shown now */
+        G.sc[i].pos = i ? G.lscroll : G.scroll;
+        G.sc[i].vel = 0.0;
+        G.sc[i].target = (int)G.sc[i].pos;
+    }
+    t = G.sc[i].target - (int)(40 * delta / 120.0);
+    G.sc[i].target = t > max ? max : (t < 0 ? 0 : t);
+    G.sc[i].moving = 1;
+}
+
+/* one frame; returns the pixel offset to show */
+static int scroll_step(int i, double dt, int max)
+{
+    const double w = 24.0, z = 0.65;
+    double *p = &G.sc[i].pos, *v = &G.sc[i].vel;
+    int n;
+    if (max < 0) max = 0;
+    if (G.sc[i].target > max) G.sc[i].target = max;
+    if (G.sc[i].moving) {
+        dt = dt < 0.0 ? 0.0 : (dt > 0.05 ? 0.05 : dt);
+        for (n = 0; n < 3; n++) {
+            double h = dt / 3.0;
+            *v += (w * w * (G.sc[i].target - *p) - 2.0 * z * w * *v) * h;
+            *p += *v * h;
+        }
+        if (fabs(*p - G.sc[i].target) < 0.4 && fabs(*v) < 6.0) {
+            *p = G.sc[i].target;
+            *v = 0.0;
+            G.sc[i].moving = 0;
+        }
+    }
+    return (int)lround(*p < 0.0 ? 0.0 : (*p > max ? max : *p));
+}
 
 static double now_s(void)
 {
@@ -526,7 +568,7 @@ static int make_fdib(int w, int h)
 static int anim_busy(void)
 {
     int i;
-    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0)
+    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving)
         return 1;
     for (i = 0; i <= EB_BANDS; i++)
         if (G.sqv[i] > 0.0)
@@ -608,6 +650,8 @@ static void anim_step(void)
         if (now - G.fx[i].t0 < 0.3)
             G.fx[k++] = G.fx[i];
     G.n_fx = k;
+    if (G.sc[0].moving) G.scroll = scroll_step(0, dt, G.panel_h - G.ch);
+    if (G.sc[1].moving) G.lscroll = scroll_step(1, dt, G.lpanel_h - G.ch);
     if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
         G.grow_t0 = 0;
     if (G.lgrow_t0 > 0 && now - G.lgrow_t0 >= GROW_SECS)
@@ -1010,6 +1054,7 @@ static void set_left(int on)
         end_edit(0);
     G.left = on;
     G.lscroll = 0;
+    scroll_reset(1);
     G.lgrow_t0 = on ? now_s() : 0;
     G.need_render = 1;
     if (on)
@@ -1027,6 +1072,7 @@ static void toggle_panel(int kind)
         return;
     G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
     G.scroll = 0;
+    scroll_reset(0);
     G.egg_t0 = 0;
     if (G.panel) {
         G.grow_t0 = now_s();
@@ -1613,19 +1659,16 @@ static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
     ScreenToClient(h, &pt);
     to_logical(pt.x, pt.y, &lx, &ly);
     if (G.left && lx < 0) {                                 /* over the timer panel */
-        G.lscroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
-        if (G.lscroll > G.lpanel_h - G.ch) G.lscroll = G.lpanel_h - G.ch;
-        if (G.lscroll < 0) G.lscroll = 0;
-        redraw();
+        scroll_wheel(1, GET_WHEEL_DELTA_WPARAM(w), G.lpanel_h - G.ch);
+        anim_kick();
     } else if (G.panel && lx >= EB_VIEW_W) {                       /* over the panel: scroll it (or the changelog box) */
         int pi = phit_at(lx, ly);
         if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
             G.log_scroll += up ? -2 : 2;
             if (G.log_scroll < 0) G.log_scroll = 0;
         } else {
-            G.scroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
-            if (G.scroll > G.panel_h - G.ch) G.scroll = G.panel_h - G.ch;
-            if (G.scroll < 0) G.scroll = 0;
+            scroll_wheel(0, GET_WHEEL_DELTA_WPARAM(w), G.panel_h - G.ch);
+            anim_kick();
         }
         redraw();
     } else if (!G.naming && G.dlg_user < 0) {              /* elsewhere: the volume */

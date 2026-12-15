@@ -3,6 +3,12 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.1.0-b2
+----------
+- The side panels scroll smoothly with the wheel: a spring with a very small overshoot, settling in about a quarter of a second.
+- Fix: the version number shown in the program and in the file properties could stay at an older one, because changing only the version did not rebuild the program.
+- The reduced program icon is removed from the sources (the full icon is the only one).
+
 0.2.1.0-b1
 ----------
 - Robustness: the Pomodoro timer is now part of the monkey test (hostile numbers in every action and in the settings keys); no problem found.
