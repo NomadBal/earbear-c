@@ -23,6 +23,7 @@
 #include "smtc.h"
 #include "duck.h"
 #include "pomo_win.h"
+#include <mmsystem.h>
 #include "tray.h"
 #include "view.h"
 #include "win_text.h"
@@ -92,6 +93,13 @@ typedef struct {
     int edit_field;                         /* edit_kind 2: which timer number the box types */
     int dlg_kind;                           /* the question inside the window: 0 delete a user preset, 1 overwrite a timer preset */
     int pomo_sec;                           /* the second the timer showed last, to redraw once a second */
+    int grow_arm, lgrow_arm;                /* the opening animation of a panel starts after its first drawing, which can take longer than the animation */
+    int dev_paused;                         /* paused because the output device changed; resumes when that device is back */
+    unsigned resume_hash;
+    uint8_t *xprev;                         /* picture shown just before a click or a move, for the quick cross-fade */
+    size_t xprev_cap;
+    int xprev_w, xprev_h;
+    double xf_t0;
     int view_switch;                        /* the next fit_window moves the window to the place of the view just entered */
     int hover_key;                          /* what the pointer was over at the last redraw (see on_mousemove) */
     uint64_t pkey, lkey;                    /* what each panel picture was drawn from (see panel_key) */
@@ -568,7 +576,7 @@ static int make_fdib(int w, int h)
 static int anim_busy(void)
 {
     int i;
-    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving)
+    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving || G.xf_t0 > 0)
         return 1;
     for (i = 0; i <= EB_BANDS; i++)
         if (G.sqv[i] > 0.0)
@@ -581,6 +589,7 @@ static void anim_kick(void)
     if (!G.anim_on && G.hwnd) {
         G.anim_on = 1;
         G.last_anim = now_s();
+        timeBeginPeriod(1);
         SetTimer(G.hwnd, TIMER_ANIM, 16, NULL);
     }
 }
@@ -667,6 +676,7 @@ static void anim_step(void)
     }
     if (!anim_busy()) {
         KillTimer(G.hwnd, TIMER_ANIM);
+        timeEndPeriod(1);
         G.anim_on = 0;
     }
 }
@@ -674,10 +684,70 @@ static void anim_step(void)
 static void render_inner(void);
 
 /* With the debug option on, a redraw that takes 30 ms or more is written to the log. */
+/* Quick cross-fade: a click or a move leaves the picture shown just before it, and the next frames blend from it to the new one (0.09 s,
+ * about 5 frames at 60 fps). Blending is skipped while something else moves (panel opening, easter egg, scrolling). */
+#define XF_SECS 0.09
+
+static uint8_t *final_bits(int *w)
+{
+    if (lw() && G.fdib) { *w = G.cw + EB_PANEL_W; return (uint8_t *)G.fbits; }
+    *w = G.cw;
+    return (uint8_t *)G.bits;
+}
+
+static void xfade_begin(void)
+{
+    int w;
+    uint8_t *src = G.dib || G.fdib ? final_bits(&w) : NULL;
+    size_t n;
+    if (!src || G.ch <= 0 || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0)
+        return;
+    n = (size_t)w * (size_t)G.ch * 4;
+    if (G.xprev_cap < n) {
+        uint8_t *nb = (uint8_t *)realloc(G.xprev, n);
+        if (!nb)
+            return;
+        G.xprev = nb;
+        G.xprev_cap = n;
+    }
+    memcpy(G.xprev, src, n);
+    G.xprev_w = w;
+    G.xprev_h = G.ch;
+    G.xf_t0 = now_s();
+    anim_kick();
+}
+
+static void xfade_apply(void)
+{
+    int w, e;
+    size_t i, n;
+    uint8_t *dst;
+    double t;
+    if (G.xf_t0 <= 0)
+        return;
+    t = (now_s() - G.xf_t0) / XF_SECS;
+    dst = final_bits(&w);
+    if (t >= 1.0 || !G.xprev || w != G.xprev_w || G.ch != G.xprev_h || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving) {
+        G.xf_t0 = 0;
+        return;
+    }
+    e = (int)((t * t * (3.0 - 2.0 * t)) * 256.0);
+    n = (size_t)w * (size_t)G.ch * 4;
+    for (i = 0; i < n; i++) {
+        int p = G.xprev[i], c = dst[i];
+        dst[i] = (uint8_t)(p + (((c - p) * e) >> 8));
+    }
+}
+
 static void render(void)
 {
     ULONGLONG t0 = GetTickCount64(), dt;
+    if (G.grow_arm && G.grow_t0 > 0) G.grow_t0 = now_s();
+    if (G.lgrow_arm && G.lgrow_t0 > 0) G.lgrow_t0 = now_s();
     render_inner();
+    if (G.grow_arm) { if (G.grow_t0 > 0) G.grow_t0 = now_s(); G.grow_arm = 0; }        /* count from the end of the first drawing */
+    if (G.lgrow_arm) { if (G.lgrow_t0 > 0) G.lgrow_t0 = now_s(); G.lgrow_arm = 0; }
+    xfade_apply();
     dt = GetTickCount64() - t0;
     if (G.prefs.debug && dt >= 30)
         eb_log("slow redraw: %lu ms", (unsigned long)dt);
@@ -1056,6 +1126,7 @@ static void set_left(int on)
     G.lscroll = 0;
     scroll_reset(1);
     G.lgrow_t0 = on ? now_s() : 0;
+    G.lgrow_arm = on;
     G.need_render = 1;
     if (on)
         G.left_shift = fit_window(-EB_PANEL_W);
@@ -1076,6 +1147,7 @@ static void toggle_panel(int kind)
     G.egg_t0 = 0;
     if (G.panel) {
         G.grow_t0 = now_s();
+        G.grow_arm = 1;
         G.grow_oy = kind == EB_PANEL_EXT ? 346 : 30;
         anim_kick();
     } else {
@@ -1439,6 +1511,8 @@ static void on_tick(void)
     int ev;
     G.last_tick = now;
     ev = eb_app_tick(&G.app, now, dt);
+    if (G.app.playing)
+        G.dev_paused = 0;                                   /* played by hand in the meantime: no automatic resume later */
     {   /* the timer: its own clock; a step over 2 s (sleep) is dropped inside */
         eb_pomo *pm = &G.prefs.pomo;
         eb_phase done;
@@ -1527,6 +1601,7 @@ static void on_lbuttondown(HWND h, LPARAM l)
     if (G.edit)
         end_edit(0);
     eb_pomo_sound_stop();                                   /* any click is an acknowledgement of a repeating sound */
+    xfade_begin();
     li = G.dlg_user < 0 ? lphit_at(lx, ly) : -1;
     if (li >= 0) {
         eb_hit hh = G.lhits[li];
@@ -1596,6 +1671,8 @@ static void on_mousemove(HWND h, LPARAM l)
         int k = lphit_at(lx, ly) >= 0 ? 3000 + lphit_at(lx, ly) : (phit_at(lx, ly) >= 0 ? 2000 + phit_at(lx, ly) : hit_at(lx, ly));
         int dragging = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
         if (dragging || entered || k != G.hover_key) {
+            if (!dragging && k != G.hover_key)
+                xfade_begin();
             G.hover_key = k;
             redraw();
         }
@@ -1671,10 +1748,24 @@ static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
             anim_kick();
         }
         redraw();
-    } else if (!G.naming && G.dlg_user < 0) {              /* elsewhere: the volume */
-        eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
-        save_settings();
-        redraw();
+    } else if (!G.naming && G.dlg_user < 0) {
+        int i = hit_at(lx, ly), near_vol = 0, k;
+        for (k = 0; k < G.n_hits; k++)                    /* the volume row, its label and its percent */
+            if (G.hits[k].kind == EB_HIT_VOL && lx >= G.hits[k].x0 - 70 && lx <= G.hits[k].x1 + 100 && ly >= G.hits[k].y0 - 8 && ly <= G.hits[k].y1 + 8)
+                near_vol = 1;
+        if (i >= 0 && G.hits[i].kind == EB_HIT_BAND) {    /* over a bar: that bar goes up or down */
+            int b = G.hits[i].a;
+            double step = GetKeyState(VK_CONTROL) < 0 ? 0.5 : (GetKeyState(VK_SHIFT) < 0 ? 5.0 : 2.0);
+            xfade_begin();
+            eb_app_set_band(&G.app, b, G.app.db[b] + (up ? step : -step));
+            save_settings();
+            redraw();
+        } else if (near_vol) {
+            xfade_begin();
+            eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
+            save_settings();
+            redraw();
+        }
     }
 }
 
@@ -1761,12 +1852,18 @@ static void on_audio_event(WPARAM w)
     if (w == EB_AUDIO_DEVICE_CHANGED) {
         if (G.prefs.pause_dev && G.app.playing) {
             set_play(0);
+            G.resume_hash = eb_audio_prev_device_hash();      /* the device we were playing on (the headphones): coming back resumes */
+            G.dev_paused = G.resume_hash != 0;
             say("Paused: the output device changed", 6, 1);
         } else {
             say("Audio device changed", 4, 0);
         }
     } else if (w == EB_AUDIO_FAILED) {
         say("Audio unavailable: no output device could be opened (retrying)", 8, 2);
+    } else if (w == EB_AUDIO_STARTED && G.dev_paused && G.prefs.pause_dev && !G.app.playing && eb_audio_device_hash() == G.resume_hash) {
+        G.dev_paused = 0;                                /* the device that was playing is back: continue without pressing Play */
+        set_play(1);
+        say("Resumed: the output is back", 6, 0);
     } else if (w == EB_AUDIO_STARTED && G.app.toast_level == 2 && !strncmp(G.app.toast, "Audio unavailable", 17)) {
         G.app.toast[0] = 0;                              /* the error is over: do not leave it on screen */
         G.app.dirty = 1;

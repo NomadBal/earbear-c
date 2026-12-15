@@ -3,6 +3,16 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.2.0-b1
+----------
+- Fix: the opening animation of the Settings, About and timer panels was eaten by the first drawing of the panel (it could take longer than the
+  animation itself); it now starts after that first drawing.
+- Mouse wheel: over a bar it moves that bar (2 dB a notch, Ctrl 0.5, Shift 5); the volume only changes near the volume row. Elsewhere it does nothing.
+- Pause when the output changes: the device that was playing is remembered; when it comes back (headphones switched on again) the sound
+  resumes by itself, unless you pressed Play in the meantime.
+- Very quick cross-fade (0.09 s) on every click, hover change and wheel step on a bar or the volume.
+- Animation timer runs at a 1 ms system resolution while an animation plays, so frames come every 16 ms instead of 31.
+
 0.2.1.0-b2
 ----------
 - The side panels scroll smoothly with the wheel: a spring with a very small overshoot, settling in about a quarter of a second.

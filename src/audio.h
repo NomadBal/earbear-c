@@ -31,6 +31,9 @@ void eb_audio_stop_shot(eb_audio *a);
 int eb_audio_set_chime_kind(eb_audio *a, int kind);
 int eb_audio_chiming(eb_audio *a);
 void eb_audio_device_name(eb_audio *a, char *out, int cap);          /* friendly name of the current output, UTF-8 */
+/* Identity of the output device the stream plays on (a hash of its Windows id), and of the one it played on before the last change; 0 = unknown. */
+unsigned eb_audio_device_hash(void);
+unsigned eb_audio_prev_device_hash(void);
 int eb_audio_rate(void);                                             /* rate of the engine now (44100 unless the device needed its own) */
 
 #endif

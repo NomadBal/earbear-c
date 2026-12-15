@@ -33,6 +33,17 @@ struct eb_audio {
 };
 
 static volatile LONG g_rate = RATE;
+static volatile LONG g_dev_hash, g_prev_hash;
+unsigned eb_audio_device_hash(void) { return (unsigned)g_dev_hash; }
+unsigned eb_audio_prev_device_hash(void) { return (unsigned)g_prev_hash; }
+
+static unsigned hash_id(const wchar_t *s)
+{
+    unsigned h = 2166136261u;
+    for (; *s; s++)
+        h = (h ^ (unsigned)*s) * 16777619u;
+    return h ? h : 1u;
+}
 int eb_audio_rate(void) { return (int)g_rate; }
 
 /* ---------------- producer ---------------- */
@@ -305,6 +316,7 @@ static int play_on_default(eb_audio *a, IMMDeviceEnumerator *en)
         result = -1;
         goto done;
     }
+    InterlockedExchange(&g_dev_hash, (LONG)hash_id(id0));
     eb_log("audio: playing on a new output%s", native ? " (device format)" : "");
     a->fails = 0;
     if (a->notify)
@@ -369,6 +381,7 @@ done:
 
 static void on_device_change(eb_audio *a)
 {
+    InterlockedExchange(&g_prev_hash, g_dev_hash);        /* the device we are leaving, for "resume when it comes back" */
     a->safe_until = GetTickCount() + SAFE_AFTER_CHANGE_MS;
     if (a->pause_on_change) {                            /* nothing may reach the new device */
         EnterCriticalSection(&a->cs_params);
