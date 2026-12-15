@@ -160,3 +160,4 @@ Taken by NomadBal on 2026-12-04, except where marked open.
     row (the hit box widened by the label and the percent), nothing elsewhere. Device memory: hash of the Windows device id (audio.c), kept in memory only; main.c resumes when the STARTED event shows the same hash
     as the device the stream left while it was playing and the pause option is on. Cross-fade: a copy of the last shown picture is blended with the new one for 0.09 s (skipped while panels open, the egg plays or a panel scrolls).
     timeBeginPeriod(1) only while an animation runs. The custom window frame is a mockup only (frame-mockup, violet to orange); not built, waits for NomadBal's OK.
+52. b2 (0.2.2): set_left renders the joined picture BEFORE fit_window (the paint that follows the resize showed the player at the left edge for a frame, then shifted it). Cross-fade skipped over the bars and the volume (continuous_at), weight of the old picture 0.45 at most, 0.07 s.

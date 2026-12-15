@@ -686,13 +686,25 @@ static void render_inner(void);
 /* With the debug option on, a redraw that takes 30 ms or more is written to the log. */
 /* Quick cross-fade: a click or a move leaves the picture shown just before it, and the next frames blend from it to the new one (0.09 s,
  * about 5 frames at 60 fps). Blending is skipped while something else moves (panel opening, easter egg, scrolling). */
-#define XF_SECS 0.09
+#define XF_SECS 0.07
+#define XF_START 0.45                      /* how much of the old picture is still there at the first frame: a light touch, not a ghost */
 
 static uint8_t *final_bits(int *w)
 {
     if (lw() && G.fdib) { *w = G.cw + EB_PANEL_W; return (uint8_t *)G.fbits; }
     *w = G.cw;
     return (uint8_t *)G.bits;
+}
+
+/* bars and the volume change under the pointer all the time: a fade on top of them looks like a ghost */
+static int continuous_at(int lx, int ly)
+{
+    int i;
+    for (i = G.n_hits - 1; i >= 0; i--)
+        if (lx >= G.hits[i].x0 - 70 && lx <= G.hits[i].x1 + 100 && ly >= G.hits[i].y0 - 8 && ly <= G.hits[i].y1 + 8 &&
+            (G.hits[i].kind == EB_HIT_VOL || (G.hits[i].kind == EB_HIT_BAND && lx >= G.hits[i].x0 && lx <= G.hits[i].x1 && ly >= G.hits[i].y0 && ly <= G.hits[i].y1)))
+            return 1;
+    return 0;
 }
 
 static void xfade_begin(void)
@@ -731,7 +743,7 @@ static void xfade_apply(void)
         G.xf_t0 = 0;
         return;
     }
-    e = (int)((t * t * (3.0 - 2.0 * t)) * 256.0);
+    e = (int)((1.0 - XF_START * (1.0 - t * t * (3.0 - 2.0 * t))) * 256.0);       /* weight of the NEW picture */
     n = (size_t)w * (size_t)G.ch * 4;
     for (i = 0; i < n; i++) {
         int p = G.xprev[i], c = dst[i];
@@ -1128,6 +1140,7 @@ static void set_left(int on)
     G.lgrow_t0 = on ? now_s() : 0;
     G.lgrow_arm = on;
     G.need_render = 1;
+    render();                                                   /* the new picture (player + panel) is ready before the window moves: the player stays put */
     if (on)
         G.left_shift = fit_window(-EB_PANEL_W);
     else
@@ -1601,7 +1614,8 @@ static void on_lbuttondown(HWND h, LPARAM l)
     if (G.edit)
         end_edit(0);
     eb_pomo_sound_stop();                                   /* any click is an acknowledgement of a repeating sound */
-    xfade_begin();
+    if (!continuous_at(lx, ly))
+        xfade_begin();
     li = G.dlg_user < 0 ? lphit_at(lx, ly) : -1;
     if (li >= 0) {
         eb_hit hh = G.lhits[li];
@@ -1671,7 +1685,7 @@ static void on_mousemove(HWND h, LPARAM l)
         int k = lphit_at(lx, ly) >= 0 ? 3000 + lphit_at(lx, ly) : (phit_at(lx, ly) >= 0 ? 2000 + phit_at(lx, ly) : hit_at(lx, ly));
         int dragging = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
         if (dragging || entered || k != G.hover_key) {
-            if (!dragging && k != G.hover_key)
+            if (!dragging && k != G.hover_key && !continuous_at(lx, ly))
                 xfade_begin();
             G.hover_key = k;
             redraw();
@@ -1756,12 +1770,10 @@ static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
         if (i >= 0 && G.hits[i].kind == EB_HIT_BAND) {    /* over a bar: that bar goes up or down */
             int b = G.hits[i].a;
             double step = GetKeyState(VK_CONTROL) < 0 ? 0.5 : (GetKeyState(VK_SHIFT) < 0 ? 5.0 : 2.0);
-            xfade_begin();
             eb_app_set_band(&G.app, b, G.app.db[b] + (up ? step : -step));
             save_settings();
             redraw();
         } else if (near_vol) {
-            xfade_begin();
             eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
             save_settings();
             redraw();

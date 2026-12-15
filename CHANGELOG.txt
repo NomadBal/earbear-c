@@ -3,6 +3,12 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.2.0-b2
+----------
+- Fix: opening or closing the timer panel made the player jump to the left for a moment. The finished picture (player and panel) is now ready before
+  the window changes size, so the player stays where it is.
+- The quick cross-fade is lighter (0.07 s, it starts from a mostly-new picture) and is not used on the bars and the volume any more: it looked like a ghost there.
+
 0.2.2.0-b1
 ----------
 - Fix: the opening animation of the Settings, About and timer panels was eaten by the first drawing of the panel (it could take longer than the
