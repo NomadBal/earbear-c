@@ -261,77 +261,64 @@ eb_img *eb_gfx_chip(int w, int h, double r, double bt, int sel, const uint8_t *c
 /* ---- icons: shapes in the unit square, 4x4 supersampling ---- */
 typedef struct { int n; uint8_t *m; } mask;
 
-static void m_cap(mask *k, double ax, double ay, double bx, double by, double w)
-{
-    int i, j;
-    double vx = bx - ax, vy = by - ay;
-    for (j = 0; j < k->n; j++) {
-        for (i = 0; i < k->n; i++) {
-            double X = (i + 0.5) / k->n, Y = (j + 0.5) / k->n;
-            double t = ((X - ax) * vx + (Y - ay) * vy) / (vx * vx + vy * vy + 1e-12);
-            t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
-            if (hypot(X - ax - t * vx, Y - ay - t * vy) <= w / 2.0)
-                k->m[(size_t)j * k->n + i] = 1;
-        }
-    }
-}
+/* Every shape is a yes/no question asked at the centre of each sample; m_fill walks the samples once for all of them. */
+typedef int (*inside_fn)(double X, double Y, const double *a);
 
-static void m_disc(mask *k, double cx, double cy, double r)
+static void m_fill(mask *k, inside_fn in, const double *a)
 {
     int i, j;
     for (j = 0; j < k->n; j++)
         for (i = 0; i < k->n; i++)
-            if (hypot((i + 0.5) / k->n - cx, (j + 0.5) / k->n - cy) <= r)
+            if (in((i + 0.5) / k->n, (j + 0.5) / k->n, a))
                 k->m[(size_t)j * k->n + i] = 1;
 }
 
-static void m_ring(mask *k, double cx, double cy, double r, double w, double a0, double a1)
+/* a = ax, ay, bx, by, w: a line with round ends */
+static int in_cap(double X, double Y, const double *a)
 {
-    int i, j;
-    for (j = 0; j < k->n; j++) {
-        for (i = 0; i < k->n; i++) {
-            double X = (i + 0.5) / k->n, Y = (j + 0.5) / k->n;
-            int ok = fabs(hypot(X - cx, Y - cy) - r) <= w / 2.0;
-            if (ok && a1 - a0 < 360.0) {
-                double ang = fmod(atan2(Y - cy, X - cx) * (180.0 / M_PI), 360.0);
-                if (ang < 0.0)
-                    ang += 360.0;
-                ok = ang >= a0 && ang <= a1;
-            }
-            if (ok)
-                k->m[(size_t)j * k->n + i] = 1;
-        }
-    }
+    double vx = a[2] - a[0], vy = a[3] - a[1];
+    double t = ((X - a[0]) * vx + (Y - a[1]) * vy) / (vx * vx + vy * vy + 1e-12);
+    t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+    return hypot(X - a[0] - t * vx, Y - a[1] - t * vy) <= a[4] / 2.0;
 }
 
-static void m_tri(mask *k, const double p[2], const double q[2], const double s[2])
+/* a = cx, cy, r */
+static int in_disc(double X, double Y, const double *a) { return hypot(X - a[0], Y - a[1]) <= a[2]; }
+
+/* a = cx, cy, r, w, a0, a1 (degrees): an arc of a ring, or the whole ring when it spans 360 */
+static int in_ring(double X, double Y, const double *a)
 {
-    int i, j;
-    for (j = 0; j < k->n; j++) {
-        for (i = 0; i < k->n; i++) {
-            double X = (i + 0.5) / k->n, Y = (j + 0.5) / k->n;
-            double d1 = (X - q[0]) * (p[1] - q[1]) - (p[0] - q[0]) * (Y - q[1]);
-            double d2 = (X - s[0]) * (q[1] - s[1]) - (q[0] - s[0]) * (Y - s[1]);
-            double d3 = (X - p[0]) * (s[1] - p[1]) - (s[0] - p[0]) * (Y - p[1]);
-            int neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
-            if (!(neg && pos))
-                k->m[(size_t)j * k->n + i] = 1;
-        }
+    int ok = fabs(hypot(X - a[0], Y - a[1]) - a[2]) <= a[3] / 2.0;
+    if (ok && a[5] - a[4] < 360.0) {
+        double ang = fmod(atan2(Y - a[1], X - a[0]) * (180.0 / M_PI), 360.0);
+        if (ang < 0.0)
+            ang += 360.0;
+        ok = ang >= a[4] && ang <= a[5];
     }
+    return ok;
 }
 
-static void m_box(mask *k, double x0, double x1, double y0, double y1, int inclusive)
+/* a = px, py, qx, qy, sx, sy */
+static int in_tri(double X, double Y, const double *a)
 {
-    int i, j;
-    for (j = 0; j < k->n; j++) {
-        for (i = 0; i < k->n; i++) {
-            double X = (i + 0.5) / k->n, Y = (j + 0.5) / k->n;
-            int ok = inclusive ? (fabs(X - 0.5) <= x1 && fabs(Y - 0.5) <= y1) : (X > x0 && X < x1 && Y > y0 && Y < y1);
-            if (ok)
-                k->m[(size_t)j * k->n + i] = 1;
-        }
-    }
+    double d1 = (X - a[2]) * (a[1] - a[3]) - (a[0] - a[2]) * (Y - a[3]);
+    double d2 = (X - a[4]) * (a[3] - a[5]) - (a[2] - a[4]) * (Y - a[5]);
+    double d3 = (X - a[0]) * (a[5] - a[1]) - (a[4] - a[0]) * (Y - a[1]);
+    int neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
+    return !(neg && pos);
 }
+
+/* a = x0, x1, y0, y1, inclusive: a box (inclusive: centred on the middle, x1 and y1 are half-sizes) */
+static int in_box(double X, double Y, const double *a)
+{
+    return a[4] != 0.0 ? (fabs(X - 0.5) <= a[1] && fabs(Y - 0.5) <= a[3]) : (X > a[0] && X < a[1] && Y > a[2] && Y < a[3]);
+}
+
+static void m_cap(mask *k, double ax, double ay, double bx, double by, double w) { const double a[] = {ax, ay, bx, by, w}; m_fill(k, in_cap, a); }
+static void m_disc(mask *k, double cx, double cy, double r) { const double a[] = {cx, cy, r}; m_fill(k, in_disc, a); }
+static void m_ring(mask *k, double cx, double cy, double r, double w, double a0, double a1) { const double a[] = {cx, cy, r, w, a0, a1}; m_fill(k, in_ring, a); }
+static void m_tri(mask *k, const double p[2], const double q[2], const double s[2]) { const double a[] = {p[0], p[1], q[0], q[1], s[0], s[1]}; m_fill(k, in_tri, a); }
+static void m_box(mask *k, double x0, double x1, double y0, double y1, int inclusive) { const double a[] = {x0, x1, y0, y1, (double)inclusive}; m_fill(k, in_box, a); }
 
 eb_img *eb_gfx_icon(const char *kind, int d, uint8_t r, uint8_t g, uint8_t b)
 {

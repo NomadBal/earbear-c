@@ -25,12 +25,14 @@ exe run under Wine); [w] built, compiles, but only a Windows run can prove it (a
 - [x] Single instance (mutex; brings the first window forward)
 - [w] Always on top
 - [x] Compact view (360x92 client, 362x119 with the frame), "always on top: Compact" starts in it
+- [w] Compact view and full window remember their own positions; the window is kept on the screen; with "Compact" selected, closing (tray on) or minimizing the full window goes back to the compact view
 - [w] Follows the default audio device (instant notifications + 0.5 s poll); option "pause when the output changes"
 - [x] Keyboard: Space, Left/Right, Up/Down (Ctrl fine, Shift large), Ctrl+Q
-- [x] Themes: dark and light palettes (light has no Python reference screenshot)
+- [w] Themes: dark, light, OLED (pure black) and Auto (follows Windows); light and OLED have no Python reference
 - [x] Settings in %LOCALAPPDATA%\earbearc\settings.ini, written at most once a minute and on quit, through a temporary file swapped in
 - [w] Log file earbear.log with Open log (gear menu)
 - [w] Side panels: Settings, About (with the AI-use note), Extended options, wheel scroll, growing spring animation (no spring scroll, no section open/close animation)
 - [x] Press feedback ripple, knob squash animation steps
 - [x] Easter egg: 7 quick clicks on the bear
 - [x] Preset cycling (rotation)
+- [w] Pomodoro timer (from TimerBear, 0.2): panel on the left, ring or pie, cycle bar, durations, two presets, auto-start, sounds through the EarBear audio stream, tray bubble, taskbar progress, compact view shows it once started; the tick box in the panel turns every timer function off. Logic and settings are tested (make test, fuzz); sound, bubble and taskbar need Windows

@@ -3,6 +3,7 @@
  *  1. settings.ini: random, mutated and hostile text must never crash and must leave every value in range; format/parse must round-trip.
  *  2. app: random sequences of every action, with hostile arguments (NaN, inf, huge, negative, bad indexes, odd names, odd time steps).
  *  3. engine: hostile parameters straight into the sound engine; the output must be finite and never louder than full scale (hearing safety).
+ *  5. pomodoro timer: hostile numbers into every action, the settings keys pomo_*, durations and progress stay in range.
  *  4. drawing: random view and panel states (long names, full lists, every section) on random canvas sizes; every recorded hit must be valid.
  * Usage: fuzz_monkey [seed] [scale]   (scale 1 = about a minute). Exit code 1 on the first broken invariant, after printing the seed and case. */
 #include <math.h>
@@ -354,11 +355,95 @@ static void monkey_draw(int n)
     }
 }
 
+/* 5. the Pomodoro timer: random actions with hostile numbers, then the settings keys; durations stay in range, the clock text fits, the
+ * progress is 0..1000, the phase index is valid, no time is lost or invented by the sub-millisecond carry. */
+static void check_pomo(const eb_pomo *p, int op)
+{
+    char t[32];
+    int f, perm, n;
+    for (f = 0; f < EB_POMO_FIELDS; f++) {
+        int v = eb_pomo_field(p, f);
+        int lo = f == EB_POMO_FOCUS ? EB_CY_FOCUS_MIN : (f == EB_POMO_SHORT ? EB_CY_SHORT_MIN : (f == EB_POMO_LONG ? EB_CY_LONG_MIN : EB_CY_SESS_MIN));
+        int hi = f == EB_POMO_FOCUS ? EB_CY_FOCUS_MAX : (f == EB_POMO_SHORT ? EB_CY_SHORT_MAX : (f == EB_POMO_LONG ? EB_CY_LONG_MAX : EB_CY_SESS_MAX));
+        if (v < lo || v > hi) BAD("pomo field %d = %d out of %d..%d after op %d", f, v, lo, hi, op);
+    }
+    perm = eb_cycle_progress_permille(&p->cy);
+    if (perm < 0 || perm > 1000) BAD("pomo progress %d after op %d", perm, op);
+    n = eb_cycle_phase_count(&p->cy.cfg);
+    if (p->cy.index < 0 || p->cy.index >= n) BAD("pomo phase index %d of %d after op %d", p->cy.index, n, op);
+    if (p->cy.remaining_ms < 0 || p->cy.remaining_ms > eb_cycle_duration_ms(&p->cy)) BAD("pomo remaining %lld after op %d", (long long)p->cy.remaining_ms, op);
+    eb_pomo_clock(p, t, sizeof t);
+    if (strlen(t) < 5 || strlen(t) > 8 || !strchr(t, ':')) BAD("pomo clock '%s' after op %d", t, op);
+    if (!(p->sound >= 0 && p->sound <= 2)) BAD("pomo sound %d after op %d", p->sound, op);
+}
+
+static void monkey_pomo(int cases)
+{
+    int c, i;
+    for (c = 0; c < cases; c++) {
+        eb_pomo p;
+        char buf[1800];
+        eb_prefs a, b;
+        eb_app app;
+        eb_phase done;
+        rs0 = rs;
+        eb_pomo_init(&p);
+        for (i = 0; i < 120; i++) {
+            g_op = (int)(rnd() % 13);
+            switch (g_op) {
+            case 0: eb_pomo_toggle(&p); break;
+            case 1: eb_pomo_skip(&p); break;
+            case 2: eb_pomo_reset(&p); break;
+            case 3: eb_pomo_set_on(&p, evil_int()); break;
+            case 4: eb_pomo_set_field(&p, evil_int(), evil()); break;
+            case 5: eb_pomo_step_field(&p, evil_int(), evil_int()); break;
+            case 6: eb_pomo_set_auto(&p, evil_int()); break;
+            case 7: eb_pomo_set_sound(&p, evil_int()); break;
+            case 8: eb_pomo_load_preset(&p, evil_int()); break;
+            case 9: eb_pomo_save_preset(&p, evil_int()); break;
+            case 10: eb_pomo_defaults(&p); break;
+            case 11: { int k = ri(1, 400), tot = 0; double dt = evil(); while (k-- > 0) tot += eb_pomo_tick(&p, dt, &done); if (tot < 0 || tot > 400) BAD("pomo tick returned %d", tot); break; }
+            default: { int k; for (k = 0; k < 50; k++) (void)eb_pomo_tick(&p, rd(0.0, 2.0) * 30.0, &done); break; }   /* long runs: phases end */
+            }
+            check_pomo(&p, g_op);
+        }
+        /* settings round trip and hostile keys */
+        eb_prefs_default(&a);
+        a.pomo = p;
+        eb_app_init(&app, 0, rnd());
+        {
+            size_t n = eb_settings_format(&app, &a, buf, sizeof buf);
+            if (n == 0 || n >= sizeof buf) BAD("pomo settings did not fit: %zu", n);
+            eb_prefs_default(&b);
+            eb_settings_parse(buf, n, &app, &b);
+            check_pomo(&b.pomo, -1);
+            if (eb_pomo_field(&b.pomo, EB_POMO_FOCUS) != eb_pomo_field(&p, EB_POMO_FOCUS) || eb_pomo_field(&b.pomo, EB_POMO_SESSIONS) != eb_pomo_field(&p, EB_POMO_SESSIONS))
+                BAD("pomo durations did not round-trip");
+        }
+        {
+            static const char *keys[] = {"focus", "short", "long", "sessions", "auto", "on", "numbers", "sound", "repeat", "p1_focus", "p2_long", "p1_", "", "p3_x", "zzz"};
+            char line[160];
+            int k;
+            buf[0] = 0;
+            for (k = 0; k < 30; k++) {
+                char v[40];
+                double d = evil();
+                snprintf(v, sizeof v, rnd() % 5 ? "%g" : "%.0f", d);
+                snprintf(line, sizeof line, "pomo_%s=%s\n", keys[rnd() % 15], rnd() % 6 ? v : "nan");
+                if (strlen(buf) + strlen(line) < sizeof buf) strcat(buf, line);
+            }
+            eb_prefs_default(&b);
+            eb_settings_parse(buf, strlen(buf), &app, &b);
+            check_pomo(&b.pomo, -2);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     unsigned long long seed = argc > 1 ? strtoull(argv[1], NULL, 10) : 12345;
     int scale = argc > 2 ? atoi(argv[2]) : 1;
-    const char *only = getenv("FUZZ_ONLY");      /* settings, app, engine or draw: run just that monkey */
+    const char *only = getenv("FUZZ_ONLY");      /* settings, app, engine, draw or pomo: run just that monkey */
 #define RUN(name, call) do { if (!only || !strcmp(only, name)) { call; printf(name " done, %d problems so far\n", fails); } } while (0)
     setvbuf(stdout, NULL, _IOLBF, 0);
     rs = seed * 2654435761ULL + 88172645463325252ULL;
@@ -368,6 +453,7 @@ int main(int argc, char **argv)
     RUN("app", monkey_app(60 * scale, 250));
     RUN("engine", monkey_engine(2500 * scale));
     RUN("draw", monkey_draw(500 * scale));
+    RUN("pomo", monkey_pomo(300 * scale));
     printf("%d problems\n", fails);
     return fails ? 1 : 0;
 }

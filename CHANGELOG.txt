@@ -3,6 +3,11 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.1.0-b1
+----------
+- Robustness: the Pomodoro timer is now part of the monkey test (hostile numbers in every action and in the settings keys); no problem found.
+- Code cleaned up: the icon shapes in gfx.c share one drawing loop (every icon is pixel-identical to before).
+
 0.2.0.0-b8
 ----------
 - With "always on top" on Compact, closing the full window (when the tray icon is on) or minimizing it goes back to the compact view instead of hiding or minimizing.
