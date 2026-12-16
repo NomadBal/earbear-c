@@ -5,7 +5,7 @@
 #   make check-engine PY=<python with numpy> EBPY=<folder of earbear.py> - compare the sound of engine.c with the Python Engine
 #   make clean  - remove build/
 
-VERSION  := 0.2.0.0-b8
+VERSION  := 0.2.2.0-b10
 CC_WIN   := x86_64-w64-mingw32-gcc
 WINDRES  := x86_64-w64-mingw32-windres
 OUT      := build
@@ -15,7 +15,7 @@ SRC_CORE := src/cycle.c src/pomo.c src/pomo_sound.c src/duck.c src/bear.c src/pa
 SRC_WIN  := src/pomo_win.c src/duck_win.c src/smtc.c src/paths.c src/log.c src/win_text.c src/audio.c src/hotkeys.c src/tray.c src/export.c src/main.c
 TESTS    := $(wildcard tests/test_*.c)
 
-.PHONY: test exe clean check-gfx check-engine fuzz
+.PHONY: FORCE test exe clean check-gfx check-engine fuzz
 
 # every test file has its own main(); parse_cases.py feeds test_app with the answers of the Python parse_minutes
 test:
@@ -33,7 +33,13 @@ FAST     := engine fft rng gfx canvas
 WINOBJ   := $(patsubst src/%.c,$(OUT)/win/%.o,$(SRC_CORE) $(SRC_WIN))
 CFLAGS_W := -std=gnu11 $(WARN) -municode -mwindows -DEB_VERSION=\"$(VERSION)\"
 
-$(OUT)/win/%.o: src/%.c $(wildcard src/*.h)
+# The version is compiled into the exe: a changed VERSION must rebuild everything that shows it (it did not, and exes carried an old number).
+$(OUT)/version.stamp: FORCE
+	@mkdir -p $(OUT)
+	@echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
+FORCE:
+
+$(OUT)/win/%.o: src/%.c $(wildcard src/*.h) $(OUT)/version.stamp
 	@mkdir -p $(OUT)/win
 	$(CC_WIN) $(CFLAGS_W) $(if $(filter $*,$(FAST)),-O2,-Os) -c -o $@ $<
 
@@ -41,7 +47,7 @@ exe: $(WINOBJ) $(OUT)/earbear.res.o
 	$(CC_WIN) -s -municode -mwindows -static -o $(OUT)/earbearc-$(VERSION).exe $(WINOBJ) $(OUT)/earbear.res.o \
 		-lole32 -loleaut32 -luuid -lwinmm -lgdi32 -luser32 -lshell32 -ladvapi32 -ldwmapi -lcomdlg32 -lm
 
-$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico CHANGELOG.txt
+$(OUT)/earbear.res.o: res/earbear.rc res/earbear.manifest assets/earbear.ico CHANGELOG.txt $(OUT)/version.stamp
 	@mkdir -p $(OUT)
 	printf '#define EB_VERSION_STR "%s"\n#define EB_ORIG_NAME "earbearc-%s.exe"\n' '$(VERSION)' '$(VERSION)' > $(OUT)/version.inc
 	$(WINDRES) -I $(OUT) -I res -O coff -o $@ res/earbear.rc

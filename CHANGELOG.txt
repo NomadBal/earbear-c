@@ -3,6 +3,46 @@ EARBEAR (C) - CHANGELOG
 
 Code changes only (no aesthetics, colours, alignment or animations).
 
+0.2.2.0-b10
+-----------
+- Back to ONE window. The timer is a right-hand panel like Extended options, Settings and About; the mini player button is first in the row and the timer
+  button sits where the mini player was. No separate panel windows: minimising and restoring animates player and panel together.
+- The panel slides out from behind the player and back in (0.22 s): the window grows to the right and shrinks back while it slides, so the player stays
+  where it is.
+- Fix: typing a number in the timer panel works (the number chip was a label with no click).
+- The old left-panel code is gone.
+
+0.2.2.0-b9
+----------
+- Same as b10, but the slide used a window region, which made Windows draw the old light blue title bar. Superseded by b10 (kept for reference).
+
+0.2.2.0-b2
+----------
+- Fix: opening or closing the timer panel made the player jump to the left for a moment. The finished picture (player and panel) is now ready before
+  the window changes size, so the player stays where it is.
+- The quick cross-fade is lighter (0.07 s, it starts from a mostly-new picture) and is not used on the bars and the volume any more: it looked like a ghost there.
+
+0.2.2.0-b1
+----------
+- Fix: the opening animation of the Settings, About and timer panels was eaten by the first drawing of the panel (it could take longer than the
+  animation itself); it now starts after that first drawing.
+- Mouse wheel: over a bar it moves that bar (2 dB a notch, Ctrl 0.5, Shift 5); the volume only changes near the volume row. Elsewhere it does nothing.
+- Pause when the output changes: the device that was playing is remembered; when it comes back (headphones switched on again) the sound
+  resumes by itself, unless you pressed Play in the meantime.
+- Very quick cross-fade (0.09 s) on every click, hover change and wheel step on a bar or the volume.
+- Animation timer runs at a 1 ms system resolution while an animation plays, so frames come every 16 ms instead of 31.
+
+0.2.1.0-b2
+----------
+- The side panels scroll smoothly with the wheel: a spring with a very small overshoot, settling in about a quarter of a second.
+- Fix: the version number shown in the program and in the file properties could stay at an older one, because changing only the version did not rebuild the program.
+- The reduced program icon is removed from the sources (the full icon is the only one).
+
+0.2.1.0-b1
+----------
+- Robustness: the Pomodoro timer is now part of the monkey test (hostile numbers in every action and in the settings keys); no problem found.
+- Code cleaned up: the icon shapes in gfx.c share one drawing loop (every icon is pixel-identical to before).
+
 0.2.0.0-b8
 ----------
 - With "always on top" on Compact, closing the full window (when the tray icon is on) or minimizing it goes back to the compact view instead of hiding or minimizing.

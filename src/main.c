@@ -23,6 +23,7 @@
 #include "smtc.h"
 #include "duck.h"
 #include "pomo_win.h"
+#include <mmsystem.h>
 #include "tray.h"
 #include "view.h"
 #include "win_text.h"
@@ -77,7 +78,10 @@ typedef struct {
     unsigned open;
     int advx, panel_h, drag_slider, slider_x0;
     /* the timer panel (left): its own picture, hits and scroll; while it is open the window is 440 px wider on the left */
+    struct { double pos, vel; int target, moving; } sc[2];   /* smooth scroll of the right (0) and left (1) panel: spring towards the wheel's target */
     int left, lscroll, lpanel_h, left_shift;         /* left_shift: how far the window really moved when the panel opened (the screen edge can stop it) */
+    double pvis, pfrom, pt0;                /* the right panel slides out from behind the player: 0 hidden .. 1 out; panim +1 opening, -1 closing */
+    int panim, pk, parm, rgn_right;         /* pk: the kind being drawn (stays while closing); parm: start counting after the first drawing; rgn_right: window region now */
     eb_hit lhits[300];
     int n_lhits;
     HBITMAP ldib;
@@ -91,6 +95,13 @@ typedef struct {
     int edit_field;                         /* edit_kind 2: which timer number the box types */
     int dlg_kind;                           /* the question inside the window: 0 delete a user preset, 1 overwrite a timer preset */
     int pomo_sec;                           /* the second the timer showed last, to redraw once a second */
+    int grow_arm, lgrow_arm;                /* the opening animation of a panel starts after its first drawing, which can take longer than the animation */
+    int dev_paused;                         /* paused because the output device changed; resumes when that device is back */
+    unsigned resume_hash;
+    uint8_t *xprev;                         /* picture shown just before a click or a move, for the quick cross-fade */
+    size_t xprev_cap;
+    int xprev_w, xprev_h;
+    double xf_t0;
     int view_switch;                        /* the next fit_window moves the window to the place of the view just entered */
     int hover_key;                          /* what the pointer was over at the last redraw (see on_mousemove) */
     uint64_t pkey, lkey;                    /* what each panel picture was drawn from (see panel_key) */
@@ -116,11 +127,52 @@ typedef struct {
 
 static state G;
 
-static int lw(void) { return G.left && !G.mini ? EB_PANEL_W : 0; }           /* width of the timer panel while it is open */
-static int tw(void) { return G.cw + lw(); }                                   /* width of everything in the window */
+static int lw(void) { return 0; }           /* width of the timer panel while it is open */
+static int vis_cw(void);
+static int tw(void) { return vis_cw(); }                                   /* width of everything in the window */
 
-static double spring(double t);
 static void redraw(void);
+static void anim_kick(void);
+
+/* Smooth scroll: the wheel sets a target and the panel follows it like a spring with a little overshoot (damping 0.65: about 7%). */
+static void scroll_reset(int i) { G.sc[i].pos = G.sc[i].vel = 0.0; G.sc[i].target = 0; G.sc[i].moving = 0; }
+
+static void scroll_wheel(int i, int delta, int max)
+{
+    int t;
+    if (!G.sc[i].moving) {                                  /* start from what is shown now */
+        G.sc[i].pos = i ? G.lscroll : G.scroll;
+        G.sc[i].vel = 0.0;
+        G.sc[i].target = (int)G.sc[i].pos;
+    }
+    t = G.sc[i].target - (int)(40 * delta / 120.0);
+    G.sc[i].target = t > max ? max : (t < 0 ? 0 : t);
+    G.sc[i].moving = 1;
+}
+
+/* one frame; returns the pixel offset to show */
+static int scroll_step(int i, double dt, int max)
+{
+    const double w = 24.0, z = 0.65;
+    double *p = &G.sc[i].pos, *v = &G.sc[i].vel;
+    int n;
+    if (max < 0) max = 0;
+    if (G.sc[i].target > max) G.sc[i].target = max;
+    if (G.sc[i].moving) {
+        dt = dt < 0.0 ? 0.0 : (dt > 0.05 ? 0.05 : dt);
+        for (n = 0; n < 3; n++) {
+            double h = dt / 3.0;
+            *v += (w * w * (G.sc[i].target - *p) - 2.0 * z * w * *v) * h;
+            *p += *v * h;
+        }
+        if (fabs(*p - G.sc[i].target) < 0.4 && fabs(*v) < 6.0) {
+            *p = G.sc[i].target;
+            *v = 0.0;
+            G.sc[i].moving = 0;
+        }
+    }
+    return (int)lround(*p < 0.0 ? 0.0 : (*p > max ? max : *p));
+}
 
 static double now_s(void)
 {
@@ -305,7 +357,7 @@ static void build_state(eb_view_state *st)
     }
     {   /* the Pomodoro timer: the button, and the references in the compact view (only once it has been started) */
         const eb_pomo *pm = &G.prefs.pomo;
-        st->timer_open = G.left;
+        st->timer_open = G.panel == EB_PANEL_TIMER;
         st->pomo_refs = eb_pomo_active(pm) && (pm->cy.running || pm->cy.index > 0 || eb_cycle_progress_permille(&pm->cy) > 0);
         st->pomo_numbers = pm->show_numbers;
         st->pomo_running = pm->cy.running;
@@ -404,21 +456,13 @@ static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
         int i, n = 0;
         double now = now_s();
         for (i = 0; i < G.n_fx; i++)
-            if (G.fx[i].panel == (kind == EB_PANEL_TIMER ? 2 : 1)) {
+            if (G.fx[i].panel == 1) {
                 pfx[n].x0 = G.fx[i].r.x0; pfx[n].y0 = G.fx[i].r.y0; pfx[n].x1 = G.fx[i].r.x1; pfx[n].y1 = G.fx[i].r.y1;
                 pfx[n].step = (int)((now - G.fx[i].t0) / 0.3 * 6);
                 n++;
             }
         ps->fx = pfx; ps->n_fx = n;
-        {
-            double g0 = kind == EB_PANEL_TIMER ? G.lgrow_t0 : G.grow_t0;
-            if (g0 > 0) {
-                ps->growing = 1;
-                ps->grow_e = spring(now - g0);
-                ps->grow_oy = kind == EB_PANEL_TIMER ? 340 : G.grow_oy;
-            }
-        }
-        if (kind != EB_PANEL_TIMER) {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
+        {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
             static unsigned char blank[EB_LOGO_SIZE * EB_LOGO_SIZE * 4];
             ps->egg = G.egg_t0 > 0 ? blank : NULL;
             G.egg_hole = G.egg_t0 > 0;
@@ -426,8 +470,8 @@ static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
     }
     ps->log_text = G.log_text;
     ps->log_scroll = G.log_scroll;
-    ps->hits = kind == EB_PANEL_TIMER ? G.lhits : G.phits;
-    ps->max_hits = kind == EB_PANEL_TIMER ? 300 : 400;
+    ps->hits = G.phits;
+    ps->max_hits = 400;
 }
 
 static void fill_about(void)
@@ -480,7 +524,6 @@ static uint64_t panel_key(const eb_panel_state *ps, HBITMAP dib, int total)
     uint64_t h = 1469598103934665603ULL;
     int i;
     t.hits = NULL; t.n_hits = 0; t.max_hits = 0; t.fx = NULL;
-    t.growing = 0; t.grow_e = 0; t.grow_oy = 0;             /* the opening animation is applied afterwards, on the picture */
     h = fnv(&t, sizeof t, h);
     if (ps->fx && ps->n_fx > 0)
         h = fnv(ps->fx, (size_t)ps->n_fx * sizeof *ps->fx, h);
@@ -494,39 +537,11 @@ static uint64_t panel_key(const eb_panel_state *ps, HBITMAP dib, int total)
 static int make_pdib(int h) { return make_panel_dib(&G.pdib, &G.pbits, &G.pdib_h, h); }
 
 /* the finished picture while the left panel is open: w x h, in its own device context */
-static int make_fdib(int w, int h)
-{
-    BITMAPINFO bi;
-    if (G.fdib && G.fdib_w == w && G.fdib_h == h)
-        return 0;
-    if (G.fdib) {
-        SelectObject(G.mem2, G.old_bmp2);
-        DeleteObject(G.fdib);
-    }
-    G.fdib = NULL; G.fbits = NULL;
-    if (!G.mem2)
-        G.mem2 = CreateCompatibleDC(G.mem);
-    ZeroMemory(&bi, sizeof bi);
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    G.fdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.fbits, NULL, 0);
-    if (!G.fdib || !G.fbits || !G.mem2) {
-        G.fdib = NULL;
-        return 1;
-    }
-    G.old_bmp2 = (HBITMAP)SelectObject(G.mem2, G.fdib);
-    G.fdib_w = w; G.fdib_h = h;
-    return 0;
-}
-
 /* ---- animations: one 16 ms timer runs while anything moves ---- */
 static int anim_busy(void)
 {
     int i;
-    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0)
+    if (G.n_fx || G.panim || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving || G.xf_t0 > 0)
         return 1;
     for (i = 0; i <= EB_BANDS; i++)
         if (G.sqv[i] > 0.0)
@@ -539,17 +554,12 @@ static void anim_kick(void)
     if (!G.anim_on && G.hwnd) {
         G.anim_on = 1;
         G.last_anim = now_s();
+        timeBeginPeriod(1);
         SetTimer(G.hwnd, TIMER_ANIM, 16, NULL);
     }
 }
 
 /* the panel frame: an under-damped spring (damping 0.5, 16 rad/s): quick, with a small bounce, settled in 0.6 s */
-static double spring(double t)
-{
-    const double z = 0.5, w = 16.0, wd = w * sqrt(1 - z * z);
-    t *= 2.4;                                   /* the 0.6 s curve played in 0.25 s */
-    return 1.0 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
-}
 #define GROW_SECS 0.25
 
 static void spawn_fx(const eb_hit *h, int panel)
@@ -608,21 +618,32 @@ static void anim_step(void)
         if (now - G.fx[i].t0 < 0.3)
             G.fx[k++] = G.fx[i];
     G.n_fx = k;
-    if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
-        G.grow_t0 = 0;
-    if (G.lgrow_t0 > 0 && now - G.lgrow_t0 >= GROW_SECS)
-        G.lgrow_t0 = 0;
+    if (G.sc[0].moving) G.scroll = scroll_step(0, dt, G.panel_h - G.ch);
+    if (G.sc[1].moving) G.lscroll = scroll_step(1, dt, G.lpanel_h - G.ch);
+    if (G.panim && !G.parm) {                        /* the panel slides out from behind the player, or back in (0.22 s, ease-out) */
+        double t = (now - G.pt0) / 0.22, e, goal = G.panel ? 1.0 : 0.0;
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+        G.pvis = G.pfrom + (goal - G.pfrom) * e;
+        if (t >= 1.0) {
+            G.panim = 0;
+            G.pvis = goal;
+            G.need_render = 1;                       /* closed: the canvas and the window get narrow again */
+            if (goal > 0.5) fit_window(0);           /* open: the final width, inside the screen */
+        }
+    }
     if (G.egg_t0 > 0) {
         if (now - G.egg_t0 >= EB_EGG_SECS) { G.egg_t0 = 0; G.egg_hole = 0; G.need_render = 1; }       /* the plain logo is drawn again */
         else eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, now - G.egg_t0);
     }
-    if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && G.lgrow_t0 <= 0 && !G.need_render && egg_fast()) {
+    if (G.egg_t0 > 0 && !G.n_fx && !G.panim && !G.need_render && egg_fast()) {
         InvalidateRect(G.hwnd, NULL, FALSE);
     } else {
         redraw();
     }
     if (!anim_busy()) {
         KillTimer(G.hwnd, TIMER_ANIM);
+        timeEndPeriod(1);
         G.anim_on = 0;
     }
 }
@@ -630,10 +651,96 @@ static void anim_step(void)
 static void render_inner(void);
 
 /* With the debug option on, a redraw that takes 30 ms or more is written to the log. */
+/* Quick cross-fade: a click or a move leaves the picture shown just before it, and the next frames blend from it to the new one (0.09 s,
+ * about 5 frames at 60 fps). Blending is skipped while something else moves (panel opening, easter egg, scrolling). */
+#define XF_SECS 0.07
+#define XF_START 0.45                      /* how much of the old picture is still there at the first frame: a light touch, not a ghost */
+
+static uint8_t *final_bits(int *w)
+{
+    if (lw() && G.fdib) { *w = G.cw + EB_PANEL_W; return (uint8_t *)G.fbits; }
+    *w = G.cw;
+    return (uint8_t *)G.bits;
+}
+
+/* bars and the volume change under the pointer all the time: a fade on top of them looks like a ghost */
+static int continuous_at(int lx, int ly)
+{
+    int i;
+    for (i = G.n_hits - 1; i >= 0; i--)
+        if (lx >= G.hits[i].x0 - 70 && lx <= G.hits[i].x1 + 100 && ly >= G.hits[i].y0 - 8 && ly <= G.hits[i].y1 + 8 &&
+            (G.hits[i].kind == EB_HIT_VOL || (G.hits[i].kind == EB_HIT_BAND && lx >= G.hits[i].x0 && lx <= G.hits[i].x1 && ly >= G.hits[i].y0 && ly <= G.hits[i].y1)))
+            return 1;
+    return 0;
+}
+
+static void xfade_begin(void)
+{
+    int w;
+    uint8_t *src = G.dib || G.fdib ? final_bits(&w) : NULL;
+    size_t n;
+    if (!src || G.ch <= 0 || G.panim || G.egg_t0 > 0)
+        return;
+    n = (size_t)w * (size_t)G.ch * 4;
+    if (G.xprev_cap < n) {
+        uint8_t *nb = (uint8_t *)realloc(G.xprev, n);
+        if (!nb)
+            return;
+        G.xprev = nb;
+        G.xprev_cap = n;
+    }
+    memcpy(G.xprev, src, n);
+    G.xprev_w = w;
+    G.xprev_h = G.ch;
+    G.xf_t0 = now_s();
+    anim_kick();
+}
+
+static void xfade_apply(void)
+{
+    int w, e;
+    size_t i, n;
+    uint8_t *dst;
+    double t;
+    if (G.xf_t0 <= 0)
+        return;
+    t = (now_s() - G.xf_t0) / XF_SECS;
+    dst = final_bits(&w);
+    if (t >= 1.0 || !G.xprev || w != G.xprev_w || G.ch != G.xprev_h || G.panim || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving) {
+        G.xf_t0 = 0;
+        return;
+    }
+    e = (int)((1.0 - XF_START * (1.0 - t * t * (3.0 - 2.0 * t))) * 256.0);       /* weight of the NEW picture */
+    n = (size_t)w * (size_t)G.ch * 4;
+    for (i = 0; i < n; i++) {
+        int p = G.xprev[i], c = dst[i];
+        dst[i] = (uint8_t)(p + (((c - p) * e) >> 8));
+    }
+}
+
+/* Width of the client area that is really shown: while the panel slides, the window is only as wide as player + the part already out. The canvas keeps
+ * its full width, the window just shows its left part, so the player never moves. (A window region would do the same, but it makes Windows draw the
+ * old, light blue frame.) */
+static int vis_cw(void)
+{
+    if (!G.mini && G.pvis < 1.0 && G.cw > EB_VIEW_W)
+        return G.cw - (int)(EB_PANEL_W * (1.0 - G.pvis) + 0.5);
+    return G.cw;
+}
+
+static void apply_size(void)
+{
+    if (G.hwnd && !G.mini && G.panim)
+        fit_window(0);
+}
+
 static void render(void)
 {
     ULONGLONG t0 = GetTickCount64(), dt;
     render_inner();
+    if (G.parm) { G.pt0 = now_s(); G.parm = 0; }        /* count from the end of the first drawing */
+    apply_size();
+    xfade_apply();
     dt = GetTickCount64() - t0;
     if (G.prefs.debug && dt >= 30)
         eb_log("slow redraw: %lu ms", (unsigned long)dt);
@@ -648,7 +755,7 @@ static void render_inner(void)
     h = eb_view_height(&G.text.ops, &st);
     if (h <= 0)
         return;
-    w = G.mini ? EB_MINI_W : EB_VIEW_W + (G.panel ? EB_PANEL_W : 0);
+    w = G.mini ? EB_MINI_W : EB_VIEW_W + (G.panel || G.pvis > 0.0 ? EB_PANEL_W : 0);
     if (!G.dib || G.ch != h || G.cw != w) {
         int old = G.ch;
         if (make_canvas(w, h))
@@ -662,11 +769,11 @@ static void render_inner(void)
     eb_view_player(cv, &st);
     G.n_hits = st.n_hits;
     eb_cv_free(cv);
-    if (G.panel && !G.mini) {
+    if ((G.panel || G.pvis > 0.0) && !G.mini) {
         eb_panel_state ps;
         eb_canvas *pcv;
         int total, y, maxs;
-        build_panel_state(&ps, h, G.panel);
+        build_panel_state(&ps, h, G.pk);
         total = eb_panel_height(&G.text.ops, &ps);
         if (total > 0 && !make_pdib(total)) {
             uint64_t key = panel_key(&ps, G.pdib, total);
@@ -688,47 +795,18 @@ static void render_inner(void)
             if (G.scroll < 0) G.scroll = 0;
             for (y = 0; y < h; y++)
                 memcpy((uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4, (uint8_t *)G.pbits + ((size_t)(y + G.scroll) * EB_PANEL_W) * 4, (size_t)EB_PANEL_W * 4);
-            if (ps.growing && (pcv = eb_cv_attach(w, h, (uint8_t *)G.bits, &G.text.ops)) != NULL) {
-                eb_panel_grow_mask(pcv, &ps, EB_VIEW_W, -G.scroll, total);
-                eb_cv_free(pcv);
+            if (G.pvis < 1.0) {                                    /* sliding: the panel sits behind the player, only its right part shows */
+                int shift = (int)(EB_PANEL_W * (1.0 - G.pvis) + 0.5);
+                if (shift > EB_PANEL_W) shift = EB_PANEL_W;
+                for (y = 0; y < h; y++) {
+                    uint8_t *row = (uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4;
+                    memmove(row, row + (size_t)shift * 4, (size_t)(EB_PANEL_W - shift) * 4);
+                }
             }
         }
     }
     if (G.egg_t0 > 0 && G.panel == EB_PANEL_ABOUT)
         egg_fast();                                       /* the panel was drawn without the bear: put the live frame in */
-    if (lw()) {                                           /* the timer panel, left of everything: drawn on its own, then joined to the canvas */
-        eb_panel_state ps;
-        eb_canvas *pcv;
-        int total, y, fw = G.cw + EB_PANEL_W;
-        build_panel_state(&ps, h, EB_PANEL_TIMER);
-        total = eb_panel_height(&G.text.ops, &ps);
-        if (total > 0 && !make_panel_dib(&G.ldib, &G.lbits, &G.ldib_h, total) && !make_fdib(fw, h)) {
-            uint64_t key = panel_key(&ps, G.ldib, total);
-            if (key != G.lkey) {
-                HGDIOBJ prev = SelectObject(G.mem, G.ldib);
-                pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.lbits, &G.text.ops);
-                if (pcv) {
-                    eb_panel_draw(pcv, &ps);
-                    eb_cv_free(pcv);
-                }
-                GdiFlush();
-                SelectObject(G.mem, prev);
-                G.n_lhits = ps.n_hits;
-                G.lkey = key;
-            }
-            G.lpanel_h = total;
-            if (G.lscroll > total - h) G.lscroll = total - h;
-            if (G.lscroll < 0) G.lscroll = 0;
-            for (y = 0; y < h; y++) {
-                memcpy((uint8_t *)G.fbits + (size_t)y * fw * 4, (uint8_t *)G.lbits + (size_t)(y + G.lscroll) * EB_PANEL_W * 4, (size_t)EB_PANEL_W * 4);
-                memcpy((uint8_t *)G.fbits + ((size_t)y * fw + EB_PANEL_W) * 4, (uint8_t *)G.bits + (size_t)y * G.cw * 4, (size_t)G.cw * 4);
-            }
-            if (ps.growing && (pcv = eb_cv_attach(fw, h, (uint8_t *)G.fbits, &G.text.ops)) != NULL) {
-                eb_panel_grow_mask(pcv, &ps, 0, -G.lscroll, total);
-                eb_cv_free(pcv);
-            }
-        }
-    }
     GdiFlush();
     G.need_render = 0;
 }
@@ -743,7 +821,7 @@ static void paint(HDC dc)
     GetClientRect(G.hwnd, &rc);
     {
         HDC src = lw() && G.fdib ? G.mem2 : G.mem;                  /* with the left panel open the finished picture is the joined one */
-        int w = lw() && G.fdib ? G.cw + EB_PANEL_W : G.cw;
+        int w = vis_cw();
         if (rc.right == w && rc.bottom == G.ch) {
             BitBlt(dc, 0, 0, w, G.ch, src, 0, 0, SRCCOPY);
         } else {
@@ -1000,41 +1078,31 @@ static void start_edit(const eb_hit *hh)
 }
 
 /* The timer panel opens on the left: the window grows to the left by 440 px, so the player stays where it is. */
-static void set_left(int on)
-{
-    if (on && G.mini)
-        on = 0;
-    if (on == G.left)
-        return;
-    if (G.edit)
-        end_edit(0);
-    G.left = on;
-    G.lscroll = 0;
-    G.lgrow_t0 = on ? now_s() : 0;
-    G.need_render = 1;
-    if (on)
-        G.left_shift = fit_window(-EB_PANEL_W);
-    else
-        fit_window(-G.left_shift);                              /* back to where the window was */
-    if (on)
-        anim_kick();
-    redraw();
-}
-
 static void toggle_panel(int kind)
 {
+    int was;
     if (G.mini)
         return;
-    G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
+    was = G.panel;
+    G.panel = was == kind ? EB_PANEL_NONE : kind;       /* the open panel's own button closes it completely (decision 7) */
     G.scroll = 0;
+    scroll_reset(0);
     G.egg_t0 = 0;
     if (G.panel) {
-        G.grow_t0 = now_s();
-        G.grow_oy = kind == EB_PANEL_EXT ? 346 : 30;
-        anim_kick();
+        G.pk = kind;
+        if (!was) {                                     /* from closed: it slides out; from another panel: only the content changes */
+            G.pfrom = G.pvis;
+            G.panim = 1;
+            G.parm = 1;
+            G.pt0 = now_s();
+        }
     } else {
-        G.grow_t0 = 0;
+        G.pfrom = G.pvis;                               /* it keeps being drawn (G.pk) while it slides back in */
+        G.panim = -1;
+        G.parm = 1;                                     /* the first drawing of the closing can be slow too */
+        G.pt0 = now_s();
     }
+    anim_kick();
     if (G.panel == EB_PANEL_ABOUT) {
         G.log_scroll = 0;
         fill_about();
@@ -1051,12 +1119,11 @@ static void set_mini(int on)
         return;
     if (G.edit)
         end_edit(0);
-    if (on && G.left)
-        set_left(0);
     G.mini = on;
     G.view_switch = 1;
     if (on) {
         G.panel = EB_PANEL_NONE;
+        G.pvis = 0.0; G.panim = 0; G.parm = 0;
         G.egg_t0 = 0;
         G.grow_t0 = 0;
         cancel_name();
@@ -1275,7 +1342,17 @@ static void press_panel(const eb_hit *h, int px, int py)
         G.prefs.open = G.open; G.prefs.advx = G.advx;
         save_settings();
         break;
-    case EB_PH_OPT: panel_opt(h->a, h->b); break;
+    case EB_PH_OPT:
+        if (h->a == EB_OPT_POMO_TYPE) {                      /* a timer number: type it in a box over the number */
+            eb_hit t = *h;
+            t.x0 += EB_VIEW_W; t.x1 += EB_VIEW_W; t.y0 -= G.scroll; t.y1 -= G.scroll;
+            G.edit_kind = 2;
+            G.edit_field = h->b;
+            start_edit(&t);
+        } else {
+            panel_opt(h->a, h->b);
+        }
+        break;
     case EB_PH_SLIDER:
         G.drag_slider = h->a;
         G.slider_x0 = h->x0 + 10;
@@ -1334,7 +1411,7 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         case EB_BTN_UP: eb_app_level(&G.app, 1, 5.0, now); break;
         case EB_BTN_PLAY: eb_app_set_play(&G.app, !G.app.playing); break;
         case EB_BTN_TUNE: toggle_panel(EB_PANEL_EXT); return;
-        case EB_BTN_TIMER: set_left(!G.left); return;
+        case EB_BTN_TIMER: toggle_panel(EB_PANEL_TIMER); return;
         case EB_BTN_TIMER_GO: pomo_act(0); return;
         }
         save_settings();
@@ -1393,6 +1470,8 @@ static void on_tick(void)
     int ev;
     G.last_tick = now;
     ev = eb_app_tick(&G.app, now, dt);
+    if (G.app.playing)
+        G.dev_paused = 0;                                   /* played by hand in the meantime: no automatic resume later */
     {   /* the timer: its own clock; a step over 2 s (sleep) is dropped inside */
         eb_pomo *pm = &G.prefs.pomo;
         eb_phase done;
@@ -1481,6 +1560,8 @@ static void on_lbuttondown(HWND h, LPARAM l)
     if (G.edit)
         end_edit(0);
     eb_pomo_sound_stop();                                   /* any click is an acknowledgement of a repeating sound */
+    if (!continuous_at(lx, ly))
+        xfade_begin();
     li = G.dlg_user < 0 ? lphit_at(lx, ly) : -1;
     if (li >= 0) {
         eb_hit hh = G.lhits[li];
@@ -1550,6 +1631,8 @@ static void on_mousemove(HWND h, LPARAM l)
         int k = lphit_at(lx, ly) >= 0 ? 3000 + lphit_at(lx, ly) : (phit_at(lx, ly) >= 0 ? 2000 + phit_at(lx, ly) : hit_at(lx, ly));
         int dragging = G.drag_band >= 0 || G.drag_vol || G.drag_slider >= 0;
         if (dragging || entered || k != G.hover_key) {
+            if (!dragging && k != G.hover_key && !continuous_at(lx, ly))
+                xfade_begin();
             G.hover_key = k;
             redraw();
         }
@@ -1613,25 +1696,34 @@ static void on_mousewheel(HWND h, WPARAM w, LPARAM l)
     ScreenToClient(h, &pt);
     to_logical(pt.x, pt.y, &lx, &ly);
     if (G.left && lx < 0) {                                 /* over the timer panel */
-        G.lscroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
-        if (G.lscroll > G.lpanel_h - G.ch) G.lscroll = G.lpanel_h - G.ch;
-        if (G.lscroll < 0) G.lscroll = 0;
-        redraw();
+        scroll_wheel(1, GET_WHEEL_DELTA_WPARAM(w), G.lpanel_h - G.ch);
+        anim_kick();
     } else if (G.panel && lx >= EB_VIEW_W) {                       /* over the panel: scroll it (or the changelog box) */
         int pi = phit_at(lx, ly);
         if (pi >= 0 && G.phits[pi].kind == EB_PH_LOG) {
             G.log_scroll += up ? -2 : 2;
             if (G.log_scroll < 0) G.log_scroll = 0;
         } else {
-            G.scroll -= (int)(40 * GET_WHEEL_DELTA_WPARAM(w) / 120.0);
-            if (G.scroll > G.panel_h - G.ch) G.scroll = G.panel_h - G.ch;
-            if (G.scroll < 0) G.scroll = 0;
+            scroll_wheel(0, GET_WHEEL_DELTA_WPARAM(w), G.panel_h - G.ch);
+            anim_kick();
         }
         redraw();
-    } else if (!G.naming && G.dlg_user < 0) {              /* elsewhere: the volume */
-        eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
-        save_settings();
-        redraw();
+    } else if (!G.naming && G.dlg_user < 0) {
+        int i = hit_at(lx, ly), near_vol = 0, k;
+        for (k = 0; k < G.n_hits; k++)                    /* the volume row, its label and its percent */
+            if (G.hits[k].kind == EB_HIT_VOL && lx >= G.hits[k].x0 - 70 && lx <= G.hits[k].x1 + 100 && ly >= G.hits[k].y0 - 8 && ly <= G.hits[k].y1 + 8)
+                near_vol = 1;
+        if (i >= 0 && G.hits[i].kind == EB_HIT_BAND) {    /* over a bar: that bar goes up or down */
+            int b = G.hits[i].a;
+            double step = GetKeyState(VK_CONTROL) < 0 ? 0.5 : (GetKeyState(VK_SHIFT) < 0 ? 5.0 : 2.0);
+            eb_app_set_band(&G.app, b, G.app.db[b] + (up ? step : -step));
+            save_settings();
+            redraw();
+        } else if (near_vol) {
+            eb_app_set_vol(&G.app, G.app.vol + (up ? 0.03 : -0.03));
+            save_settings();
+            redraw();
+        }
     }
 }
 
@@ -1669,11 +1761,7 @@ static void on_keydown(WPARAM w)
     }
     if (G.naming)
         return;
-    if (w == VK_ESCAPE && G.left) {
-        set_left(0);
-        return;
-    }
-    if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
+    if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT || G.panel == EB_PANEL_TIMER)) {
         toggle_panel(G.panel);
         redraw();
         return;
@@ -1718,12 +1806,18 @@ static void on_audio_event(WPARAM w)
     if (w == EB_AUDIO_DEVICE_CHANGED) {
         if (G.prefs.pause_dev && G.app.playing) {
             set_play(0);
+            G.resume_hash = eb_audio_prev_device_hash();      /* the device we were playing on (the headphones): coming back resumes */
+            G.dev_paused = G.resume_hash != 0;
             say("Paused: the output device changed", 6, 1);
         } else {
             say("Audio device changed", 4, 0);
         }
     } else if (w == EB_AUDIO_FAILED) {
         say("Audio unavailable: no output device could be opened (retrying)", 8, 2);
+    } else if (w == EB_AUDIO_STARTED && G.dev_paused && G.prefs.pause_dev && !G.app.playing && eb_audio_device_hash() == G.resume_hash) {
+        G.dev_paused = 0;                                /* the device that was playing is back: continue without pressing Play */
+        set_play(1);
+        say("Resumed: the output is back", 6, 0);
     } else if (w == EB_AUDIO_STARTED && G.app.toast_level == 2 && !strncmp(G.app.toast, "Audio unavailable", 17)) {
         G.app.toast[0] = 0;                              /* the error is over: do not leave it on screen */
         G.app.dirty = 1;
