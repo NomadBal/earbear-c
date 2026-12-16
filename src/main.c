@@ -80,6 +80,8 @@ typedef struct {
     /* the timer panel (left): its own picture, hits and scroll; while it is open the window is 440 px wider on the left */
     struct { double pos, vel; int target, moving; } sc[2];   /* smooth scroll of the right (0) and left (1) panel: spring towards the wheel's target */
     int left, lscroll, lpanel_h, left_shift;         /* left_shift: how far the window really moved when the panel opened (the screen edge can stop it) */
+    double pvis, pfrom, pt0;                /* the right panel slides out from behind the player: 0 hidden .. 1 out; panim +1 opening, -1 closing */
+    int panim, pk, parm, rgn_right;         /* pk: the kind being drawn (stays while closing); parm: start counting after the first drawing; rgn_right: window region now */
     eb_hit lhits[300];
     int n_lhits;
     HBITMAP ldib;
@@ -125,10 +127,9 @@ typedef struct {
 
 static state G;
 
-static int lw(void) { return G.left && !G.mini ? EB_PANEL_W : 0; }           /* width of the timer panel while it is open */
+static int lw(void) { return 0; }           /* width of the timer panel while it is open */
 static int tw(void) { return G.cw + lw(); }                                   /* width of everything in the window */
 
-static double spring(double t);
 static void redraw(void);
 static void anim_kick(void);
 
@@ -355,7 +356,7 @@ static void build_state(eb_view_state *st)
     }
     {   /* the Pomodoro timer: the button, and the references in the compact view (only once it has been started) */
         const eb_pomo *pm = &G.prefs.pomo;
-        st->timer_open = G.left;
+        st->timer_open = G.panel == EB_PANEL_TIMER;
         st->pomo_refs = eb_pomo_active(pm) && (pm->cy.running || pm->cy.index > 0 || eb_cycle_progress_permille(&pm->cy) > 0);
         st->pomo_numbers = pm->show_numbers;
         st->pomo_running = pm->cy.running;
@@ -454,21 +455,13 @@ static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
         int i, n = 0;
         double now = now_s();
         for (i = 0; i < G.n_fx; i++)
-            if (G.fx[i].panel == (kind == EB_PANEL_TIMER ? 2 : 1)) {
+            if (G.fx[i].panel == 1) {
                 pfx[n].x0 = G.fx[i].r.x0; pfx[n].y0 = G.fx[i].r.y0; pfx[n].x1 = G.fx[i].r.x1; pfx[n].y1 = G.fx[i].r.y1;
                 pfx[n].step = (int)((now - G.fx[i].t0) / 0.3 * 6);
                 n++;
             }
         ps->fx = pfx; ps->n_fx = n;
-        {
-            double g0 = kind == EB_PANEL_TIMER ? G.lgrow_t0 : G.grow_t0;
-            if (g0 > 0) {
-                ps->growing = 1;
-                ps->grow_e = spring(now - g0);
-                ps->grow_oy = kind == EB_PANEL_TIMER ? 340 : G.grow_oy;
-            }
-        }
-        if (kind != EB_PANEL_TIMER) {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
+        {   /* while the egg plays the panel is drawn without the bear; the live frames are pasted over it (see egg_fast) */
             static unsigned char blank[EB_LOGO_SIZE * EB_LOGO_SIZE * 4];
             ps->egg = G.egg_t0 > 0 ? blank : NULL;
             G.egg_hole = G.egg_t0 > 0;
@@ -476,8 +469,8 @@ static void build_panel_state(eb_panel_state *ps, int main_h, int kind)
     }
     ps->log_text = G.log_text;
     ps->log_scroll = G.log_scroll;
-    ps->hits = kind == EB_PANEL_TIMER ? G.lhits : G.phits;
-    ps->max_hits = kind == EB_PANEL_TIMER ? 300 : 400;
+    ps->hits = G.phits;
+    ps->max_hits = 400;
 }
 
 static void fill_about(void)
@@ -530,7 +523,6 @@ static uint64_t panel_key(const eb_panel_state *ps, HBITMAP dib, int total)
     uint64_t h = 1469598103934665603ULL;
     int i;
     t.hits = NULL; t.n_hits = 0; t.max_hits = 0; t.fx = NULL;
-    t.growing = 0; t.grow_e = 0; t.grow_oy = 0;             /* the opening animation is applied afterwards, on the picture */
     h = fnv(&t, sizeof t, h);
     if (ps->fx && ps->n_fx > 0)
         h = fnv(ps->fx, (size_t)ps->n_fx * sizeof *ps->fx, h);
@@ -544,39 +536,11 @@ static uint64_t panel_key(const eb_panel_state *ps, HBITMAP dib, int total)
 static int make_pdib(int h) { return make_panel_dib(&G.pdib, &G.pbits, &G.pdib_h, h); }
 
 /* the finished picture while the left panel is open: w x h, in its own device context */
-static int make_fdib(int w, int h)
-{
-    BITMAPINFO bi;
-    if (G.fdib && G.fdib_w == w && G.fdib_h == h)
-        return 0;
-    if (G.fdib) {
-        SelectObject(G.mem2, G.old_bmp2);
-        DeleteObject(G.fdib);
-    }
-    G.fdib = NULL; G.fbits = NULL;
-    if (!G.mem2)
-        G.mem2 = CreateCompatibleDC(G.mem);
-    ZeroMemory(&bi, sizeof bi);
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    G.fdib = CreateDIBSection(G.mem, &bi, DIB_RGB_COLORS, &G.fbits, NULL, 0);
-    if (!G.fdib || !G.fbits || !G.mem2) {
-        G.fdib = NULL;
-        return 1;
-    }
-    G.old_bmp2 = (HBITMAP)SelectObject(G.mem2, G.fdib);
-    G.fdib_w = w; G.fdib_h = h;
-    return 0;
-}
-
 /* ---- animations: one 16 ms timer runs while anything moves ---- */
 static int anim_busy(void)
 {
     int i;
-    if (G.n_fx || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving || G.xf_t0 > 0)
+    if (G.n_fx || G.panim || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving || G.xf_t0 > 0)
         return 1;
     for (i = 0; i <= EB_BANDS; i++)
         if (G.sqv[i] > 0.0)
@@ -595,12 +559,6 @@ static void anim_kick(void)
 }
 
 /* the panel frame: an under-damped spring (damping 0.5, 16 rad/s): quick, with a small bounce, settled in 0.6 s */
-static double spring(double t)
-{
-    const double z = 0.5, w = 16.0, wd = w * sqrt(1 - z * z);
-    t *= 2.4;                                   /* the 0.6 s curve played in 0.25 s */
-    return 1.0 - exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t));
-}
 #define GROW_SECS 0.25
 
 static void spawn_fx(const eb_hit *h, int panel)
@@ -661,15 +619,22 @@ static void anim_step(void)
     G.n_fx = k;
     if (G.sc[0].moving) G.scroll = scroll_step(0, dt, G.panel_h - G.ch);
     if (G.sc[1].moving) G.lscroll = scroll_step(1, dt, G.lpanel_h - G.ch);
-    if (G.grow_t0 > 0 && now - G.grow_t0 >= GROW_SECS)
-        G.grow_t0 = 0;
-    if (G.lgrow_t0 > 0 && now - G.lgrow_t0 >= GROW_SECS)
-        G.lgrow_t0 = 0;
+    if (G.panim && !G.parm) {                        /* the panel slides out from behind the player, or back in (0.22 s, ease-out) */
+        double t = (now - G.pt0) / 0.22, e, goal = G.panel ? 1.0 : 0.0;
+        t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+        G.pvis = G.pfrom + (goal - G.pfrom) * e;
+        if (t >= 1.0) {
+            G.panim = 0;
+            G.pvis = goal;
+            G.need_render = 1;                       /* closed: the window gets narrow again */
+        }
+    }
     if (G.egg_t0 > 0) {
         if (now - G.egg_t0 >= EB_EGG_SECS) { G.egg_t0 = 0; G.egg_hole = 0; G.need_render = 1; }       /* the plain logo is drawn again */
         else eb_bear_frame(G.egg_buf, EB_LOGO_SIZE, now - G.egg_t0);
     }
-    if (G.egg_t0 > 0 && !G.n_fx && G.grow_t0 <= 0 && G.lgrow_t0 <= 0 && !G.need_render && egg_fast()) {
+    if (G.egg_t0 > 0 && !G.n_fx && !G.panim && !G.need_render && egg_fast()) {
         InvalidateRect(G.hwnd, NULL, FALSE);
     } else {
         redraw();
@@ -712,7 +677,7 @@ static void xfade_begin(void)
     int w;
     uint8_t *src = G.dib || G.fdib ? final_bits(&w) : NULL;
     size_t n;
-    if (!src || G.ch <= 0 || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0)
+    if (!src || G.ch <= 0 || G.panim || G.egg_t0 > 0)
         return;
     n = (size_t)w * (size_t)G.ch * 4;
     if (G.xprev_cap < n) {
@@ -739,7 +704,7 @@ static void xfade_apply(void)
         return;
     t = (now_s() - G.xf_t0) / XF_SECS;
     dst = final_bits(&w);
-    if (t >= 1.0 || !G.xprev || w != G.xprev_w || G.ch != G.xprev_h || G.grow_t0 > 0 || G.lgrow_t0 > 0 || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving) {
+    if (t >= 1.0 || !G.xprev || w != G.xprev_w || G.ch != G.xprev_h || G.panim || G.egg_t0 > 0 || G.sc[0].moving || G.sc[1].moving) {
         G.xf_t0 = 0;
         return;
     }
@@ -751,14 +716,32 @@ static void xfade_apply(void)
     }
 }
 
+/* While the panel slides the window is already as wide as player + panel; the part of it not out yet is cut off with a region, so that the player never
+ * moves and nothing of the desktop is covered. */
+static void apply_region(void)
+{
+    RECT wr;
+    int right;
+    if (!G.hwnd)
+        return;
+    if (G.mini || G.pvis >= 1.0 || (G.pvis <= 0.0 && !G.panel && !G.panim)) {
+        if (G.rgn_right) { SetWindowRgn(G.hwnd, NULL, TRUE); G.rgn_right = 0; }
+        return;
+    }
+    GetWindowRect(G.hwnd, &wr);
+    right = (wr.right - wr.left) - (int)(EB_PANEL_W * (1.0 - G.pvis) * G.scale + 0.5);
+    if (right == G.rgn_right)
+        return;
+    G.rgn_right = right;
+    SetWindowRgn(G.hwnd, CreateRectRgn(0, 0, right, wr.bottom - wr.top), TRUE);
+}
+
 static void render(void)
 {
     ULONGLONG t0 = GetTickCount64(), dt;
-    if (G.grow_arm && G.grow_t0 > 0) G.grow_t0 = now_s();
-    if (G.lgrow_arm && G.lgrow_t0 > 0) G.lgrow_t0 = now_s();
     render_inner();
-    if (G.grow_arm) { if (G.grow_t0 > 0) G.grow_t0 = now_s(); G.grow_arm = 0; }        /* count from the end of the first drawing */
-    if (G.lgrow_arm) { if (G.lgrow_t0 > 0) G.lgrow_t0 = now_s(); G.lgrow_arm = 0; }
+    if (G.parm) { G.pt0 = now_s(); G.parm = 0; }        /* count from the end of the first drawing */
+    apply_region();
     xfade_apply();
     dt = GetTickCount64() - t0;
     if (G.prefs.debug && dt >= 30)
@@ -774,7 +757,7 @@ static void render_inner(void)
     h = eb_view_height(&G.text.ops, &st);
     if (h <= 0)
         return;
-    w = G.mini ? EB_MINI_W : EB_VIEW_W + (G.panel ? EB_PANEL_W : 0);
+    w = G.mini ? EB_MINI_W : EB_VIEW_W + (G.panel || G.pvis > 0.0 ? EB_PANEL_W : 0);
     if (!G.dib || G.ch != h || G.cw != w) {
         int old = G.ch;
         if (make_canvas(w, h))
@@ -788,11 +771,11 @@ static void render_inner(void)
     eb_view_player(cv, &st);
     G.n_hits = st.n_hits;
     eb_cv_free(cv);
-    if (G.panel && !G.mini) {
+    if ((G.panel || G.pvis > 0.0) && !G.mini) {
         eb_panel_state ps;
         eb_canvas *pcv;
         int total, y, maxs;
-        build_panel_state(&ps, h, G.panel);
+        build_panel_state(&ps, h, G.pk);
         total = eb_panel_height(&G.text.ops, &ps);
         if (total > 0 && !make_pdib(total)) {
             uint64_t key = panel_key(&ps, G.pdib, total);
@@ -814,47 +797,18 @@ static void render_inner(void)
             if (G.scroll < 0) G.scroll = 0;
             for (y = 0; y < h; y++)
                 memcpy((uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4, (uint8_t *)G.pbits + ((size_t)(y + G.scroll) * EB_PANEL_W) * 4, (size_t)EB_PANEL_W * 4);
-            if (ps.growing && (pcv = eb_cv_attach(w, h, (uint8_t *)G.bits, &G.text.ops)) != NULL) {
-                eb_panel_grow_mask(pcv, &ps, EB_VIEW_W, -G.scroll, total);
-                eb_cv_free(pcv);
+            if (G.pvis < 1.0) {                                    /* sliding: the panel sits behind the player, only its right part shows */
+                int shift = (int)(EB_PANEL_W * (1.0 - G.pvis) + 0.5);
+                if (shift > EB_PANEL_W) shift = EB_PANEL_W;
+                for (y = 0; y < h; y++) {
+                    uint8_t *row = (uint8_t *)G.bits + ((size_t)y * w + EB_VIEW_W) * 4;
+                    memmove(row, row + (size_t)shift * 4, (size_t)(EB_PANEL_W - shift) * 4);
+                }
             }
         }
     }
     if (G.egg_t0 > 0 && G.panel == EB_PANEL_ABOUT)
         egg_fast();                                       /* the panel was drawn without the bear: put the live frame in */
-    if (lw()) {                                           /* the timer panel, left of everything: drawn on its own, then joined to the canvas */
-        eb_panel_state ps;
-        eb_canvas *pcv;
-        int total, y, fw = G.cw + EB_PANEL_W;
-        build_panel_state(&ps, h, EB_PANEL_TIMER);
-        total = eb_panel_height(&G.text.ops, &ps);
-        if (total > 0 && !make_panel_dib(&G.ldib, &G.lbits, &G.ldib_h, total) && !make_fdib(fw, h)) {
-            uint64_t key = panel_key(&ps, G.ldib, total);
-            if (key != G.lkey) {
-                HGDIOBJ prev = SelectObject(G.mem, G.ldib);
-                pcv = eb_cv_attach(EB_PANEL_W, total, (uint8_t *)G.lbits, &G.text.ops);
-                if (pcv) {
-                    eb_panel_draw(pcv, &ps);
-                    eb_cv_free(pcv);
-                }
-                GdiFlush();
-                SelectObject(G.mem, prev);
-                G.n_lhits = ps.n_hits;
-                G.lkey = key;
-            }
-            G.lpanel_h = total;
-            if (G.lscroll > total - h) G.lscroll = total - h;
-            if (G.lscroll < 0) G.lscroll = 0;
-            for (y = 0; y < h; y++) {
-                memcpy((uint8_t *)G.fbits + (size_t)y * fw * 4, (uint8_t *)G.lbits + (size_t)(y + G.lscroll) * EB_PANEL_W * 4, (size_t)EB_PANEL_W * 4);
-                memcpy((uint8_t *)G.fbits + ((size_t)y * fw + EB_PANEL_W) * 4, (uint8_t *)G.bits + (size_t)y * G.cw * 4, (size_t)G.cw * 4);
-            }
-            if (ps.growing && (pcv = eb_cv_attach(fw, h, (uint8_t *)G.fbits, &G.text.ops)) != NULL) {
-                eb_panel_grow_mask(pcv, &ps, 0, -G.lscroll, total);
-                eb_cv_free(pcv);
-            }
-        }
-    }
     GdiFlush();
     G.need_render = 0;
 }
@@ -1126,46 +1080,31 @@ static void start_edit(const eb_hit *hh)
 }
 
 /* The timer panel opens on the left: the window grows to the left by 440 px, so the player stays where it is. */
-static void set_left(int on)
-{
-    if (on && G.mini)
-        on = 0;
-    if (on == G.left)
-        return;
-    if (G.edit)
-        end_edit(0);
-    G.left = on;
-    G.lscroll = 0;
-    scroll_reset(1);
-    G.lgrow_t0 = on ? now_s() : 0;
-    G.lgrow_arm = on;
-    G.need_render = 1;
-    render();                                                   /* the new picture (player + panel) is ready before the window moves: the player stays put */
-    if (on)
-        G.left_shift = fit_window(-EB_PANEL_W);
-    else
-        fit_window(-G.left_shift);                              /* back to where the window was */
-    if (on)
-        anim_kick();
-    redraw();
-}
-
 static void toggle_panel(int kind)
 {
+    int was;
     if (G.mini)
         return;
-    G.panel = G.panel == kind ? EB_PANEL_NONE : kind;   /* the open panel's own button closes it completely (decision 7) */
+    was = G.panel;
+    G.panel = was == kind ? EB_PANEL_NONE : kind;       /* the open panel's own button closes it completely (decision 7) */
     G.scroll = 0;
     scroll_reset(0);
     G.egg_t0 = 0;
     if (G.panel) {
-        G.grow_t0 = now_s();
-        G.grow_arm = 1;
-        G.grow_oy = kind == EB_PANEL_EXT ? 346 : 30;
-        anim_kick();
+        G.pk = kind;
+        if (!was) {                                     /* from closed: it slides out; from another panel: only the content changes */
+            G.pfrom = G.pvis;
+            G.panim = 1;
+            G.parm = 1;
+            G.pt0 = now_s();
+        }
     } else {
-        G.grow_t0 = 0;
+        G.pfrom = G.pvis;                               /* it keeps being drawn (G.pk) while it slides back in */
+        G.panim = -1;
+        G.parm = 0;
+        G.pt0 = now_s();
     }
+    anim_kick();
     if (G.panel == EB_PANEL_ABOUT) {
         G.log_scroll = 0;
         fill_about();
@@ -1182,12 +1121,11 @@ static void set_mini(int on)
         return;
     if (G.edit)
         end_edit(0);
-    if (on && G.left)
-        set_left(0);
     G.mini = on;
     G.view_switch = 1;
     if (on) {
         G.panel = EB_PANEL_NONE;
+        G.pvis = 0.0; G.panim = 0; G.parm = 0;
         G.egg_t0 = 0;
         G.grow_t0 = 0;
         cancel_name();
@@ -1406,7 +1344,17 @@ static void press_panel(const eb_hit *h, int px, int py)
         G.prefs.open = G.open; G.prefs.advx = G.advx;
         save_settings();
         break;
-    case EB_PH_OPT: panel_opt(h->a, h->b); break;
+    case EB_PH_OPT:
+        if (h->a == EB_OPT_POMO_TYPE) {                      /* a timer number: type it in a box over the number */
+            eb_hit t = *h;
+            t.x0 += EB_VIEW_W; t.x1 += EB_VIEW_W; t.y0 -= G.scroll; t.y1 -= G.scroll;
+            G.edit_kind = 2;
+            G.edit_field = h->b;
+            start_edit(&t);
+        } else {
+            panel_opt(h->a, h->b);
+        }
+        break;
     case EB_PH_SLIDER:
         G.drag_slider = h->a;
         G.slider_x0 = h->x0 + 10;
@@ -1465,7 +1413,7 @@ static void press_hit(const eb_hit *h, int lx, int ly)
         case EB_BTN_UP: eb_app_level(&G.app, 1, 5.0, now); break;
         case EB_BTN_PLAY: eb_app_set_play(&G.app, !G.app.playing); break;
         case EB_BTN_TUNE: toggle_panel(EB_PANEL_EXT); return;
-        case EB_BTN_TIMER: set_left(!G.left); return;
+        case EB_BTN_TIMER: toggle_panel(EB_PANEL_TIMER); return;
         case EB_BTN_TIMER_GO: pomo_act(0); return;
         }
         save_settings();
@@ -1815,11 +1763,7 @@ static void on_keydown(WPARAM w)
     }
     if (G.naming)
         return;
-    if (w == VK_ESCAPE && G.left) {
-        set_left(0);
-        return;
-    }
-    if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT)) {
+    if (w == VK_ESCAPE && (G.panel == EB_PANEL_SETT || G.panel == EB_PANEL_ABOUT || G.panel == EB_PANEL_TIMER)) {
         toggle_panel(G.panel);
         redraw();
         return;

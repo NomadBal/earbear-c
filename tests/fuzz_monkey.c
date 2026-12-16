@@ -330,7 +330,6 @@ static void monkey_draw(int n)
             ps.theme_light = ri(0, 3); ps.export_min = (rnd() % 2) ? 5 : 30; ps.hotkey = ri(0, 3); ps.topmost = ri(0, 2);
             ps.version = name; ps.log_text = dlg; ps.log_scroll = ri(-5, 100000); ps.n_about = ri(0, 6);
             for (k = 0; k < 6; k++) ps.about_lines[k] = (rnd() % 3) ? name : "";
-            if (rnd() % 3 == 0) { ps.growing = 1; ps.grow_e = evil(); ps.grow_oy = evil_int() % 1000; }
             ph = eb_panel_height(&ops, &ps);
             if (ph <= 0 || ph > 8000) { BAD("panel height %d", ph); continue; }
             pc = eb_cv_new(EB_PANEL_W, ph, &ops);

@@ -346,8 +346,8 @@ static int player(const ctx *c, const eb_view_state *st)
     double top = 88, bot = 240;
     eb_rgb bandc[EB_BANDS];
     static const struct { int off; const char *kind; double r; int prim; } tr[7] = {
-        {-176, "timer", 16, 0}, {-116, "reset", 19, 0}, {-62, "down", 19, 0}, {0, "", 22.5, 1}, {62, "up", 19, 0},
-        {116, "mini", 19, 0}, {176, "tune", 16, 0}};      /* mirrored around the play button */
+        {-176, "mini", 16, 0}, {-116, "reset", 19, 0}, {-62, "down", 19, 0}, {0, "", 22.5, 1}, {62, "up", 19, 0},
+        {116, "timer", 19, 0}, {176, "tune", 16, 0}};      /* mirrored around the play button */
     chip items[EB_PRESETS_N + 2 + EB_MAX_USER_PRESETS + 1];
     int n = 0, y, y2, hh = 40;
     eb_rgb card = eb_mix(th->bg, th->panel, 0.4);
@@ -406,8 +406,8 @@ static int player(const ctx *c, const eb_view_state *st)
         }
         for (i = 0; i < 7; i++) {
             int act = !strcmp(tr[i].kind, "tune") ? (st->ext && !(st->sett || st->about)) : (!strcmp(tr[i].kind, "timer") ? st->timer_open : 0);
-            static const int ids[7] = {EB_BTN_TIMER, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_MINI, EB_BTN_TUNE};
-            static const char *tips[7] = {"Pomodoro timer", "Reset all bands to equal", "Lower all bands", NULL, "Raise all bands", "Compact view", "Extended options"};
+            static const int ids[7] = {EB_BTN_MINI, EB_BTN_RESET, EB_BTN_DOWN, EB_BTN_PLAY, EB_BTN_UP, EB_BTN_TIMER, EB_BTN_TUNE};
+            static const char *tips[7] = {"Compact view", "Reset all bands to equal", "Lower all bands", NULL, "Raise all bands", "Pomodoro timer", "Extended options"};
             vk_button(c, W / 2.0 + tr[i].off, 340, tr[i].prim ? (st->playing ? "pause" : "play") : tr[i].kind, act, tr[i].r, tr[i].prim);
             vk_button_hit(W / 2.0 + tr[i].off, 340, tr[i].r, ids[i], tips[i] ? tips[i] : (st->playing ? "Pause" : "Play (Space)"));
         }

@@ -583,7 +583,7 @@ static double stepper(const ctx *c, double bx, double bw, double y, const char *
     memset(it, 0, sizeof it);
     it[0].text = label; it[0].state = 2;
     it[1].text = "\xE2\x88\x92"; it[1].hk = EB_PH_OPT + 1; it[1].ha = EB_OPT_POMO_STEP; it[1].hb = field * 2; it[1].tip = "One less (Shift: 5)";
-    it[2].text = v; it[2].state = 2; it[2].hk = EB_PH_OPT + 1; it[2].ha = EB_OPT_POMO_TYPE; it[2].hb = field; it[2].tip = "Click to type a number";
+    it[2].text = v; it[2].hk = EB_PH_OPT + 1; it[2].ha = EB_OPT_POMO_TYPE; it[2].hb = field; it[2].tip = "Click to type a number";
     it[3].text = "+"; it[3].hk = EB_PH_OPT + 1; it[3].ha = EB_OPT_POMO_STEP; it[3].hb = field * 2 + 1; it[3].tip = "One more (Shift: 5)";
     return vk_chips(c, bx, y, bw, it, 4, 0);
 }
@@ -671,7 +671,7 @@ static double timer_layout(const ctx *c, const eb_panel_state *st, double pcx, d
 
 static double layout(const ctx *c, const eb_panel_state *st)
 {
-    const double pcx = (st->kind == EB_PANEL_TIMER ? EB_PANEL_MARGIN : 4) + 18, pcw = EB_PANEL_W - EB_PANEL_MARGIN - 18 - 22;       /* the timer panel is the mirror image */
+    const double pcx = 4 + 18, pcw = EB_PANEL_W - EB_PANEL_MARGIN - 18 - pcx;       /* the timer panel is the mirror image */
     const int inset = EB_PANEL_MARGIN + 16 - 10;
     double y = 10 + inset;
     const eb_theme *th = c->th;
@@ -728,7 +728,7 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     c.cv = cv; c.meas = cv; c.th = th;
     eb_cv_fill(cv, th->bg);
     eb_vk.hits = st->hits; eb_vk.max = st->max_hits; eb_vk.n = 0;
-    vk_frame_bt(&c, (st->kind == EB_PANEL_TIMER ? EB_PANEL_MARGIN + EB_PANEL_W - 4 : 4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
+    vk_frame_bt(&c, (4 + EB_PANEL_W - EB_PANEL_MARGIN) / 2.0, total / 2.0, EB_PANEL_W - 4 - EB_PANEL_MARGIN, total - 2 * EB_PANEL_MARGIN, 18, 1.0, th->line, back, back, 0);
     layout(&c, st);
     vk_ripples(&c, st->fx, st->n_fx, 0, 0);
     st->n_hits = eb_vk.n;
@@ -736,29 +736,3 @@ int eb_panel_draw(eb_canvas *cv, eb_panel_state *st)
     return total;
 }
 
-/* The opening animation: the finished panel is shown through a window that grows from its button. It is applied on the picture the user sees
- * (ox, oy: where the panel's top left corner is on that picture), so the panel itself is drawn once and not on every frame. */
-void eb_panel_grow_mask(eb_canvas *cv, const eb_panel_state *st, int ox, int oy, int total)
-{
-    const eb_theme *th = st->th;
-    const double pw = EB_PANEL_W, lft = st->kind == EB_PANEL_TIMER, t0 = st->grow_oy - 15, t1 = EB_PANEL_MARGIN, b0 = st->grow_oy + 15,
-                 b1 = st->main_h - EB_PANEL_MARGIN, e = eb_clamp(st->grow_e, 0.0, 2.0),
-                 l0 = lft ? pw - 34 : 4, r0 = lft ? pw - 4 : 34, l1 = lft ? EB_PANEL_MARGIN : 4, r1 = lft ? pw - 4 : pw - EB_PANEL_MARGIN;
-    int x0 = (int)(l0 + (l1 - l0) * e), y0 = (int)(t0 + (t1 - t0) * e), x1 = (int)(r0 + (r1 - r0) * e), y1 = (int)(b0 + (b1 - b0) * e);
-    int rects[4][4], n = 0, i;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > (int)pw - 1) x1 = (int)pw - 1;
-    if (y1 > total - 1) y1 = total - 1;
-    if (y0 > 0) { rects[n][0] = 0; rects[n][1] = 0; rects[n][2] = (int)pw - 1; rects[n][3] = y0 - 1; n++; }
-    if (y1 < total - 1) { rects[n][0] = 0; rects[n][1] = y1 + 1; rects[n][2] = (int)pw - 1; rects[n][3] = total - 1; n++; }
-    if (x0 > 0) { rects[n][0] = 0; rects[n][1] = y0; rects[n][2] = x0 - 1; rects[n][3] = y1; n++; }
-    if (x1 < (int)pw - 1) { rects[n][0] = x1 + 1; rects[n][1] = y0; rects[n][2] = (int)pw - 1; rects[n][3] = y1; n++; }
-    for (i = 0; i < n; i++) {
-        int ya = rects[i][1] + oy, yb = rects[i][3] + oy;
-        if (ya < 0) ya = 0;
-        if (yb > cv->h - 1) yb = cv->h - 1;
-        if (ya <= yb)
-            eb_cv_rect(cv, rects[i][0] + ox, ya, rects[i][2] + ox, yb, th->bg, th->bg);
-    }
-}
