@@ -128,7 +128,8 @@ typedef struct {
 static state G;
 
 static int lw(void) { return 0; }           /* width of the timer panel while it is open */
-static int tw(void) { return G.cw + lw(); }                                   /* width of everything in the window */
+static int vis_cw(void);
+static int tw(void) { return vis_cw(); }                                   /* width of everything in the window */
 
 static void redraw(void);
 static void anim_kick(void);
@@ -627,7 +628,8 @@ static void anim_step(void)
         if (t >= 1.0) {
             G.panim = 0;
             G.pvis = goal;
-            G.need_render = 1;                       /* closed: the window gets narrow again */
+            G.need_render = 1;                       /* closed: the canvas and the window get narrow again */
+            if (goal > 0.5) fit_window(0);           /* open: the final width, inside the screen */
         }
     }
     if (G.egg_t0 > 0) {
@@ -716,24 +718,20 @@ static void xfade_apply(void)
     }
 }
 
-/* While the panel slides the window is already as wide as player + panel; the part of it not out yet is cut off with a region, so that the player never
- * moves and nothing of the desktop is covered. */
-static void apply_region(void)
+/* Width of the client area that is really shown: while the panel slides, the window is only as wide as player + the part already out. The canvas keeps
+ * its full width, the window just shows its left part, so the player never moves. (A window region would do the same, but it makes Windows draw the
+ * old, light blue frame.) */
+static int vis_cw(void)
 {
-    RECT wr;
-    int right;
-    if (!G.hwnd)
-        return;
-    if (G.mini || G.pvis >= 1.0 || (G.pvis <= 0.0 && !G.panel && !G.panim)) {
-        if (G.rgn_right) { SetWindowRgn(G.hwnd, NULL, TRUE); G.rgn_right = 0; }
-        return;
-    }
-    GetWindowRect(G.hwnd, &wr);
-    right = (wr.right - wr.left) - (int)(EB_PANEL_W * (1.0 - G.pvis) * G.scale + 0.5);
-    if (right == G.rgn_right)
-        return;
-    G.rgn_right = right;
-    SetWindowRgn(G.hwnd, CreateRectRgn(0, 0, right, wr.bottom - wr.top), TRUE);
+    if (!G.mini && G.pvis < 1.0 && G.cw > EB_VIEW_W)
+        return G.cw - (int)(EB_PANEL_W * (1.0 - G.pvis) + 0.5);
+    return G.cw;
+}
+
+static void apply_size(void)
+{
+    if (G.hwnd && !G.mini && G.panim)
+        fit_window(0);
 }
 
 static void render(void)
@@ -741,7 +739,7 @@ static void render(void)
     ULONGLONG t0 = GetTickCount64(), dt;
     render_inner();
     if (G.parm) { G.pt0 = now_s(); G.parm = 0; }        /* count from the end of the first drawing */
-    apply_region();
+    apply_size();
     xfade_apply();
     dt = GetTickCount64() - t0;
     if (G.prefs.debug && dt >= 30)
@@ -823,7 +821,7 @@ static void paint(HDC dc)
     GetClientRect(G.hwnd, &rc);
     {
         HDC src = lw() && G.fdib ? G.mem2 : G.mem;                  /* with the left panel open the finished picture is the joined one */
-        int w = lw() && G.fdib ? G.cw + EB_PANEL_W : G.cw;
+        int w = vis_cw();
         if (rc.right == w && rc.bottom == G.ch) {
             BitBlt(dc, 0, 0, w, G.ch, src, 0, 0, SRCCOPY);
         } else {
@@ -1101,7 +1099,7 @@ static void toggle_panel(int kind)
     } else {
         G.pfrom = G.pvis;                               /* it keeps being drawn (G.pk) while it slides back in */
         G.panim = -1;
-        G.parm = 0;
+        G.parm = 1;                                     /* the first drawing of the closing can be slow too */
         G.pt0 = now_s();
     }
     anim_kick();
